@@ -1,6 +1,6 @@
 # ApazPlayer pour PS5 — interface cinéma native
 
-Version de développement : `00.003.001`. Identifiant local de test : `PPSA88127`.
+Version de développement : `00.003.002`. Identifiant local de test : `PPSA88127`.
 Ce dossier est un fork local de ProsperoTV, révision d'origine
 `9106a61d37dde08ca7975de6a96510074ce2bea8`.
 

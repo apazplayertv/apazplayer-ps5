@@ -18,7 +18,7 @@ delivery.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(root / 'LICENSE', app / 'licenses/ApazPlayer-GPL-3.0.txt')
 shutil.copyfile(root / 'THIRD_PARTY_NOTICES.md', app / 'licenses/THIRD_PARTY_NOTICES.md')
 shutil.copyfile(root / 'apaz/README.md', app / 'licenses/APAZ-SOURCES.md')
-binary = delivery / 'ApazPlayer-PS5-0.3.1-test.zip'
+binary = delivery / 'ApazPlayer-PS5-0.3.2-test.zip'
 with zipfile.ZipFile(binary, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
     for file in sorted(app.rglob('*')):
         if file.is_file():
@@ -33,7 +33,7 @@ def source_files(repo):
     output = subprocess.check_output(['git', '-C', str(repo), 'ls-files', '-z', '--cached', '--others', '--exclude-standard'])
     return sorted({Path(name.decode('utf-8')) for name in output.split(b'\0') if name})
 
-sources = delivery / 'ApazPlayer-PS5-0.3.1-sources.zip'
+sources = delivery / 'ApazPlayer-PS5-0.3.2-sources.zip'
 kit = root / 'opengl-ui/.deps/ps5-homebrew-ui'
 with zipfile.ZipFile(sources, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
     for repo, prefix in ((root, 'ApazPlayer-PS5'), (kit, 'ApazPlayer-PS5/third_party/ps5-homebrew-ui')):
@@ -46,14 +46,14 @@ with zipfile.ZipFile(sources, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         'upstream': 'https://github.com/ThatGuyKalvin/ProsperoTV',
         'base_commit': '9106a61d37dde08ca7975de6a96510074ce2bea8',
         'kit_commit': subprocess.check_output(['git', '-C', str(kit), 'rev-parse', 'HEAD'], text=True).strip(),
-        'title': 'PPSA88127', 'version': '00.003.001',
+        'title': 'PPSA88127', 'version': '00.003.002',
         'dependencies': 'Pinned download and integrity checks are in the included build scripts; see THIRD_PARTY_NOTICES.md.'
     }
     z.writestr('ApazPlayer-PS5/apaz/SOURCE-MANIFEST.json', json.dumps(manifest, indent=2) + '\n')
 
-guide = '''APAZPLAYER PS5 0.3.1 — INTERFACE MULTILINGUE APAZPLAYER
+guide = '''APAZPLAYER PS5 0.3.2 — INTERFACE MULTILINGUE APAZPLAYER
 
-L'archive ApazPlayer-PS5-0.3.1-test.zip contient le dossier PPSA88127.
+L'archive ApazPlayer-PS5-0.3.2-test.zip contient le dossier PPSA88127.
 Utiliser ce dossier comme pour ProsperoTV, avec votre lanceur homebrew existant.
 Conserver le dossier complet : eboot.bin seul ne suffit pas.
 Le titre est distinct de PPSA99003 : ne pas remplacer votre installation ProsperoTV.

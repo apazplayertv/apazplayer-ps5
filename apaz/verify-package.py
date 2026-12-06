@@ -9,7 +9,7 @@ import sys
 folder = Path(sys.argv[1])
 param = json.loads((folder / 'sce_sys/param.json').read_text())
 assert param['titleId'] == 'PPSA88127', 'Unexpected application identity'
-assert param['contentVersion'] == '00.003.001', 'Unexpected version'
+assert param['contentVersion'] == '00.003.002', 'Unexpected version'
 assert all(v['titleName'] == 'ApazPlayer' for v in param['localizedParameters'].values() if isinstance(v, dict))
 for name in ('eboot.bin', 'lapy.elf', 'sce_module/libc.prx', 'sce_sys/icon0.png'):
     assert (folder / name).stat().st_size > 0, f'Missing {name}'
