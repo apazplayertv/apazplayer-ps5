@@ -467,4 +467,10 @@ for line in ("printf '==> [zip] Archiving the application folder\\n'\n",
     f"#define TV_DEBUG_TRACE {1 if debug_trace else 0}\n"
     "// The title this build installs as: its folder and its Lapy helper carry it.\n"
     f"#define TV_TITLE_ID \"{param['titleId']}\"\n", encoding="utf-8", newline="\n")
+# ARM64 hosts need an x86_64 compiler-rt archive for the console target.
+# Keep the upstream recipe as the default on AMD64 hosts.
+swap("tools/prepare-opengl.sh",
+     'builtins="$("$compiler" --print-resource-dir)/lib/linux/libclang_rt.builtins-x86_64.a"\n',
+     'builtins="$("$compiler" --print-resource-dir)/lib/linux/libclang_rt.builtins-x86_64.a"\n'
+     '[[ -z ${PS5_BUILTINS:-} ]] || builtins="$PS5_BUILTINS"\n')
 print("tree patched, category", category, "title", param["titleId"])

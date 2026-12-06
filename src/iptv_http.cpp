@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <time.h>
@@ -804,37 +805,24 @@ int g_net_pool = -1;
 int g_ssl_context = -1;
 int g_http_context = -1;
 int g_http_template = -1;
-std::atomic_flag g_active_request_guard = ATOMIC_FLAG_INIT;
+std::mutex g_network_mutex;
+std::mutex g_active_request_mutex;
 int g_active_playlist_request = -1;
-
-void LockActiveRequest()
-{
-    while (g_active_request_guard.test_and_set(std::memory_order_acquire))
-    {
-    }
-}
-
-void UnlockActiveRequest()
-{
-    g_active_request_guard.clear(std::memory_order_release);
-}
 
 void TrackPlaylistRequest(int request)
 {
-    LockActiveRequest();
+    std::lock_guard<std::mutex> guard(g_active_request_mutex);
     g_active_playlist_request = request;
-    UnlockActiveRequest();
 }
 
 void CloseRequest(int connection, int request)
 {
     if (request >= 0)
     {
-        LockActiveRequest();
+        std::lock_guard<std::mutex> guard(g_active_request_mutex);
         if (g_active_playlist_request == request)
             g_active_playlist_request = -1;
         sceHttpDeleteRequest(request);
-        UnlockActiveRequest();
     }
     if (connection >= 0)
         sceHttpDeleteConnection(connection);
@@ -1114,52 +1102,7 @@ FetchResult OpenListRequest(RedirectHistory *history, const RequestHeaders *head
     }
 }
 
-} // namespace
-
-Status NetworkInit()
-{
-    if (g_http_template >= 0)
-        return Status::ok;
-
-    NetworkShutdown();
-    g_net_pool = sceNetPoolCreate("ps5_iptv_http", static_cast<int>(kNetPoolSize), 0);
-    if (g_net_pool < 0)
-    {
-        NetworkShutdown();
-        return Status::network_init_failed;
-    }
-    g_ssl_context = sceSslInit(kSslPoolSize);
-    if (g_ssl_context < 0)
-    {
-        NetworkShutdown();
-        return Status::network_init_failed;
-    }
-    g_http_context = sceHttpInit(g_net_pool, g_ssl_context, kHttpPoolSize);
-    if (g_http_context < 0)
-    {
-        NetworkShutdown();
-        return Status::network_init_failed;
-    }
-    g_http_template = sceHttpCreateTemplate(g_http_context, "PS5IPTV/1.0", kHttpVersion11, 1);
-    if (g_http_template < 0)
-    {
-        NetworkShutdown();
-        return Status::network_init_failed;
-    }
-    if (sceHttpSetAutoRedirect(g_http_template, 0) < 0 ||
-        sceHttpSetRecvBlockSize(g_http_template, 64u * 1024u) < 0 ||
-        sceHttpSetResolveTimeOut(g_http_template, kResolveTimeoutUsec) < 0 ||
-        sceHttpSetConnectTimeOut(g_http_template, kConnectTimeoutUsec) < 0 ||
-        sceHttpSetSendTimeOut(g_http_template, kSendTimeoutUsec) < 0 ||
-        sceHttpSetRecvTimeOut(g_http_template, kReceiveTimeoutUsec) < 0)
-    {
-        NetworkShutdown();
-        return Status::network_init_failed;
-    }
-    return Status::ok;
-}
-
-void NetworkShutdown()
+void NetworkShutdownLocked()
 {
     if (g_http_template >= 0)
         sceHttpDeleteTemplate(g_http_template);
@@ -1175,13 +1118,64 @@ void NetworkShutdown()
     g_net_pool = -1;
 }
 
+} // namespace
+
+Status NetworkInit()
+{
+    std::lock_guard<std::mutex> guard(g_network_mutex);
+    if (g_http_template >= 0)
+        return Status::ok;
+
+    NetworkShutdownLocked();
+    g_net_pool = sceNetPoolCreate("ps5_iptv_http", static_cast<int>(kNetPoolSize), 0);
+    if (g_net_pool < 0)
+    {
+        NetworkShutdownLocked();
+        return Status::network_init_failed;
+    }
+    g_ssl_context = sceSslInit(kSslPoolSize);
+    if (g_ssl_context < 0)
+    {
+        NetworkShutdownLocked();
+        return Status::network_init_failed;
+    }
+    g_http_context = sceHttpInit(g_net_pool, g_ssl_context, kHttpPoolSize);
+    if (g_http_context < 0)
+    {
+        NetworkShutdownLocked();
+        return Status::network_init_failed;
+    }
+    g_http_template = sceHttpCreateTemplate(g_http_context, "PS5IPTV/1.0", kHttpVersion11, 1);
+    if (g_http_template < 0)
+    {
+        NetworkShutdownLocked();
+        return Status::network_init_failed;
+    }
+    if (sceHttpSetAutoRedirect(g_http_template, 0) < 0 ||
+        sceHttpSetRecvBlockSize(g_http_template, 64u * 1024u) < 0 ||
+        sceHttpSetResolveTimeOut(g_http_template, kResolveTimeoutUsec) < 0 ||
+        sceHttpSetConnectTimeOut(g_http_template, kConnectTimeoutUsec) < 0 ||
+        sceHttpSetSendTimeOut(g_http_template, kSendTimeoutUsec) < 0 ||
+        sceHttpSetRecvTimeOut(g_http_template, kReceiveTimeoutUsec) < 0)
+    {
+        NetworkShutdownLocked();
+        return Status::network_init_failed;
+    }
+    return Status::ok;
+}
+
+void NetworkShutdown()
+{
+    std::lock_guard<std::mutex> guard(g_network_mutex);
+    NetworkShutdownLocked();
+}
+
 void CancelActivePlaylistRequest()
 {
-    LockActiveRequest();
+    std::lock_guard<std::mutex> guard(g_active_request_mutex);
     const int request = g_active_playlist_request;
     if (request >= 0)
         (void)sceHttpAbortRequest(request);
-    UnlockActiveRequest();
 }
 
 FetchResult GetM3u(const char *url, char *buffer, std::size_t buffer_capacity,

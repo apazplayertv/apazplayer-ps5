@@ -203,8 +203,9 @@ void draw_antenna(gfx::DrawList &list, float cx, float base_y, float height, Col
 void draw_channel_art(gfx::DrawList &list, const ui::Fonts &fonts, const Rect &r, float radius,
                       const iptv::ChannelView &channel, ImageTexture image)
 {
-    const Rect screen = draw_tv_shell(list, r, radius, art_colors(channel.id));
-    draw_channel_screen(list, fonts, screen, screen.h * 0.13f, channel, image);
+    // Flat cinema artwork, without the original retro television frame.
+    list.rounded_rect(r, radius, tone::panel);
+    draw_channel_screen(list, fonts, r, radius, channel, image);
 }
 
 Rect draw_tv_shell(gfx::DrawList &list, const Rect &r, float radius, const ArtColors &colors)
@@ -282,16 +283,45 @@ void draw_channel_screen(gfx::DrawList &list, const ui::Fonts &fonts, const Rect
 
 void draw_mark(gfx::DrawList &list, float cx, float cy, float size)
 {
-    const float radius = size * 0.5f;
-    list.glow({cx - radius, cy - radius, size, size}, radius, size * 0.5f,
-              tone::accent.with_alpha(0.3f));
-    list.gradient_rect({cx - radius, cy - radius, size, size}, radius, tone::accent, tone::ember);
-    // The horizon and one ripple under it, cut into the disc.
-    const float line = std::max(2.0f, size * 0.07f);
-    list.line(cx - radius * 0.62f, cy + radius * 0.3f, cx + radius * 0.62f, cy + radius * 0.3f,
-              line, tone::night.with_alpha(0.85f));
-    list.line(cx - radius * 0.34f, cy + radius * 0.58f, cx + radius * 0.34f, cy + radius * 0.58f,
-              line, tone::night.with_alpha(0.6f));
+    const float scale = size / 72.0f;
+    auto polygon = [&](const std::vector<float> &points, Color color)
+    {
+        // Keep the small brand mark in the instanced shape batch, also on PS5.
+        // Scanline spans preserve the SVG silhouette without switching mesh VAOs.
+        std::vector<float> crossings;
+        for (float y = 0.5f; y < 64; y += 1)
+        {
+            crossings.clear();
+            for (std::size_t i = 0, j = points.size() - 2; i < points.size(); j = i, i += 2)
+                if ((points[i + 1] > y) != (points[j + 1] > y))
+                    crossings.push_back(points[i] + (y - points[i + 1]) * (points[j] - points[i]) /
+                                                        (points[j + 1] - points[i + 1]));
+            std::sort(crossings.begin(), crossings.end());
+            for (std::size_t i = 0; i + 1 < crossings.size(); i += 2)
+                list.rounded_rect({cx + (crossings[i] - 36) * scale, cy + (y - 32) * scale,
+                                   (crossings[i + 1] - crossings[i]) * scale, scale + .1f},
+                                  0, color);
+        }
+    };
+    polygon({5.000f,  7.000f,  8.726f,  7.624f,  12.394f, 8.491f,  15.984f, 9.594f,  19.481f,
+             10.926f, 22.867f, 12.480f, 26.125f, 14.250f, 29.237f, 16.228f, 32.185f, 18.407f,
+             34.953f, 20.781f, 37.523f, 23.343f, 39.878f, 26.084f, 42.000f, 29.000f, 28.000f,
+             38.000f, 27.070f, 34.659f, 25.810f, 31.606f, 24.266f, 28.797f, 22.481f, 26.185f,
+             20.503f, 23.726f, 18.375f, 21.375f, 16.143f, 19.086f, 13.852f, 16.815f, 11.547f,
+             14.516f, 9.273f,  12.144f, 7.076f,  9.653f,  5.000f,  7.000f},
+            Color::rgb(0x87cbff));
+    polygon(
+        {5.000f, 27.000f, 29.000f, 36.000f, 21.000f, 44.000f, 14.000f, 40.000f, 9.000f, 34.000f},
+        Color::rgb(0x427ceb));
+    polygon({12.000f, 57.000f, 26.000f, 36.000f, 36.000f, 30.000f, 41.000f, 23.000f, 42.079f,
+             21.626f, 43.296f, 20.505f, 44.625f, 19.641f, 46.037f, 19.037f, 47.505f, 18.697f,
+             49.000f, 18.625f, 50.495f, 18.823f, 51.963f, 19.296f, 53.375f, 20.047f, 54.704f,
+             21.079f, 55.921f, 22.395f, 57.000f, 24.000f, 67.000f, 29.000f, 55.000f, 32.000f,
+             53.856f, 34.436f, 52.431f, 36.736f, 50.734f, 38.891f, 48.778f, 40.889f, 46.571f,
+             42.720f, 44.125f, 44.375f, 41.450f, 45.842f, 38.556f, 47.111f, 35.453f, 48.172f,
+             32.153f, 49.014f, 28.665f, 49.627f, 25.000f, 50.000f, 12.000f, 57.000f},
+            tone::accent);
+    polygon({35.000f, 32.000f, 45.000f, 37.000f, 35.000f, 42.000f}, Color::rgb(0x12171e));
 }
 
 void draw_glass(ui::Canvas &canvas, const ui::Theme &theme, const Rect &r, float radius)
@@ -375,9 +405,6 @@ void draw_channel_tile(ui::Canvas &canvas, const Shared &shared, const Rect &cel
     // light the grid puts around it must not shine through and wash the text.
     // The card is a television set: rods above it, the
     // channel's picture as its screen. In focus the rods take the channel's light.
-    const Color metal = gfx::mix(kWhite.with_alpha(0.46f),
-                                 gfx::mix(art_colors(channel.id).accent, kWhite, 0.4f), focus);
-    draw_antenna(list, cell.cx(), cell.y + 1.0f, 18.0f, metal);
     list.rounded_rect(cell, kRadius,
                       gfx::mix(kWhite.with_alpha(0.06f), tone::panel_lit.with_alpha(0.97f), focus));
     list.bordered_rect(cell, kRadius, kClear, 1.5f, kWhite.with_alpha(0.12f + 0.14f * focus));

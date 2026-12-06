@@ -7,15 +7,18 @@
   "attribute": 1644167168,
   "attribute2": 0,
   "attribute3": 1048576,
-  "conceptId": "99003",
+  "conceptId": "88127",
   "contentBadgeType": 2,
-  "contentId": "UP9000-PPSA99003_00-PROSPEROTV000001",
-  "contentVersion": "01.000.100",
+  "contentId": "UP9000-PPSA88127_00-APAZPLAYER000001",
+  "contentVersion": "00.003.001",
   "downloadDataSize": 256,
   "localizedParameters": {
-    "defaultLanguage": "en-US",
+    "defaultLanguage": "fr-FR",
+    "fr-FR": {
+      "titleName": "ApazPlayer"
+    },
     "en-US": {
-      "titleName": "ProsperoTV"
+      "titleName": "ApazPlayer"
     }
   },
   "masterVersion": "01.00",
@@ -26,6 +29,6 @@
   },
   "requiredSystemSoftwareVersion": "0x0000000000000000",
   "sdkVersion": "0x0000000000000000",
-  "titleId": "PPSA99003",
+  "titleId": "PPSA88127",
   "versionFileUri": ""
 }

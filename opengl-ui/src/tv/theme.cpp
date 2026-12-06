@@ -24,6 +24,12 @@ bool load_menu_font(std::string data, gfx::Font &font, bool larger)
     return font.load(data);
 }
 
+Color cinema_accent(int theme)
+{
+    const std::uint32_t colors[]={0x45b8ff,0xb18cff,0x60d6a3,0xff9c78,0xf183b5};
+    return Color::rgb(colors[std::clamp(theme,0,4)]);
+}
+
 void apply_appearance(Frame &frame, const Settings &settings)
 {
     if (!settings.theme && !settings.high_contrast)
@@ -36,10 +42,11 @@ void apply_appearance(Frame &frame, const Settings &settings)
             if (c[3] > 0)
                 c[3] = 1;
         }
-        else if (settings.theme == 1)
-            std::swap(c[0], c[2]);
-        else if (settings.theme == 2)
-            std::swap(c[0], c[1]);
+        else if(c[2]>c[0]+.1f)
+        {
+            const auto color=cinema_accent(settings.theme);const float value=c[2];
+            c[0]=color.r*value;c[1]=color.g*value;c[2]=color.b*value;
+        }
     };
     for (auto *list : {&frame.scene, &frame.overlay})
     {
@@ -52,6 +59,7 @@ void apply_appearance(Frame &frame, const Settings &settings)
             for (unsigned i = run.first; i < run.first + run.count; ++i)
             {
                 auto &item = instances[i];
+                if(item.extra[3]==4096.f)continue; // Theme swatches keep their own colours.
                 auto shape = static_cast<gfx::Shape>(static_cast<unsigned>(item.params[3]));
                 if (shape == gfx::Shape::image)
                 {
@@ -120,10 +128,10 @@ ui::Theme dusk()
     // The kit's Acrylic theme is the recipe (glass surfaces, hairlines of
     // light); the palette, the corners and the pace are ProsperoTV's own.
     ui::Theme t = ui::themes()[0];
-    t.id = "dusk";
-    t.name = "Dusk";
-    t.family = "Frosted glass";
-    t.summary = "Glass panels over a red sky, cream actions, one orange accent";
+    t.id = "apaz-cinema";
+    t.name = "Apaz Cinema";
+    t.family = "Cinema";
+    t.summary = "Midnight surfaces, readable posters and a sky-blue accent";
 
     t.backdrop = dusk_sky(tone::ember, tone::wine, 0.0f, 0.0f);
     t.page = tone::night;
@@ -131,7 +139,7 @@ ui::Theme dusk()
     t.surface_high = Color::rgb(0xffffff, 0.1f);
     t.text = tone::cream;
     t.text_muted = tone::cream.with_alpha(0.62f);
-    t.primary = tone::cream;
+    t.primary = tone::accent;
     t.on_primary = tone::ink;
     t.secondary = Color::rgb(0xffffff, 0.1f);
     t.on_secondary = tone::cream;
@@ -167,13 +175,12 @@ ui::Theme dusk()
 gfx::BackdropSpec dusk_sky(Color lean, Color lean_dark, float amount, float time)
 {
     gfx::BackdropSpec sky;
-    sky.mode = gfx::BackdropMode::aurora;
-    sky.colors[0] = Color::rgb(0x240a08);
-    sky.colors[1] = Color::rgb(0x100504);
-    // The clouds stay dark: they are a mood behind text, not a picture. One
-    // is red, the other burnt orange.
-    sky.colors[2] = gfx::mix(Color::rgb(0xb8261b), gfx::mix(lean, tone::night, 0.5f), amount);
-    sky.colors[3] = gfx::mix(Color::rgb(0xc4521a), gfx::mix(lean_dark, lean, 0.2f), amount);
+    sky.mode = gfx::BackdropMode::gradient;
+    sky.colors[0] = Color::rgb(0x00050d);
+    sky.colors[1] = Color::rgb(0x00050d);
+    // Very dark surfaces keep the focus on provider artwork, as on Windows.
+    sky.colors[2] = gfx::mix(tone::night, gfx::mix(lean, tone::night, 0.96f), amount);
+    sky.colors[3] = gfx::mix(tone::night, gfx::mix(lean_dark, tone::night, 0.96f), amount);
     sky.time = time;
     return sky;
 }

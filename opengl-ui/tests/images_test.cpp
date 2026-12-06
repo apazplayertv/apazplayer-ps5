@@ -44,17 +44,17 @@ TEST(Images, PngKeepsAspectRatioAndTransparencyAndRejectsBadData)
     ptv::ImagePixels image;
     const auto bytes = png_bytes(512, 128);
     ASSERT_TRUE(ptv::decode_image(bytes, &image));
-    EXPECT_EQ(image.width, 256);
-    EXPECT_EQ(image.height, 64);
-    ASSERT_EQ(image.rgba.size(), 256u * 64u * 4u);
+    EXPECT_EQ(image.width, 512);
+    EXPECT_EQ(image.height, 128);
+    ASSERT_EQ(image.rgba.size(), 512u * 128u * 4u);
     EXPECT_EQ(image.rgba[0], 32);
     EXPECT_EQ(image.rgba[1], 255);
     EXPECT_EQ(image.rgba[2], 64);
     EXPECT_EQ(image.rgba[3], 128);
     EXPECT_FALSE(ptv::decode_image(std::span(bytes).first(bytes.size() / 2), &image));
-    EXPECT_FALSE(ptv::decode_image(png_bytes(1025, 1), &image));
+    EXPECT_FALSE(ptv::decode_image(png_bytes(4097, 1), &image));
     EXPECT_FALSE(ptv::decode_image(std::vector<std::uint8_t>(2u * 1024u * 1024u + 1), &image));
-    EXPECT_EQ(image.width, 256); // failed decoding does not replace a good image
+    EXPECT_EQ(image.width, 512); // failed decoding does not replace a good image
 }
 
 TEST(Images, JpegDecodesWithoutAllowingTruncatedPictures)

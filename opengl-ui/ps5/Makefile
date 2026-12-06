@@ -19,7 +19,7 @@ EXPAT := .deps/expat/ps5
 TEXT := .deps/text-native
 
 APP_DEFINITIONS := GL_GLEXT_PROTOTYPES=1 IPTV_AUTOTEST_ENABLED=$(IPTV_AUTOTEST) IPTV_PROBE=0
-APP_DEFINITIONS += IPTV_REMOTE_CAPTURE=$(IPTV_REMOTE_CAPTURE)
+APP_DEFINITIONS += IPTV_REMOTE_CAPTURE=$(IPTV_REMOTE_CAPTURE) APAZ_PS5_NATIVE=1
 APP_INCLUDE_PATHS := src src/kit include vendor/qrcodegen $(OPENGL_SDK)/include $(FFMPEG)/include $(EXPAT)/include $(TEXT)/include/harfbuzz
 # The OpenGL link group brings the C++ runtime (libc++, libc++abi, libunwind).
 APP_STATIC_ARCHIVES := $(TEXT)/lib/libharfbuzz.a $(EXPAT)/lib/libexpat.a $(FFMPEG)/lib/libavfilter.a $(FFMPEG)/lib/libavformat.a $(FFMPEG)/lib/libavcodec.a $(FFMPEG)/lib/libswresample.a \

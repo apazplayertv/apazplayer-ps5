@@ -12,6 +12,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <pthread.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -27,10 +28,10 @@ namespace
 
 using hui::sys::log;
 
-constexpr char kDataRoot[] = "/data/prosperotv";
+constexpr char kDataRoot[] = "/data/apazplayer";
 constexpr char kSandboxData[] = "/download0";
 constexpr char kSandboxApp[] = "/app0";
-constexpr char kSandboxLogs[] = "/download0/prosperotv";
+constexpr char kSandboxLogs[] = "/download0/apazplayer";
 
 // What an earlier version kept in the title's storage. Small files only: the
 // downloaded channel lists are fetched again.
@@ -56,14 +57,14 @@ enum class Place
 
 struct Slot
 {
-    char name[120];
-    char path[260];
-    Place place;
+    std::string path;
 };
 
-constexpr int kSlots = 64;
-Slot g_slots[kSlots];
-int g_slot_count = 0;
+std::deque<Slot> &slots()
+{
+    static std::deque<Slot> value;
+    return value;
+}
 pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 int g_status = -1;
@@ -114,29 +115,29 @@ const char *folder_of(Place place)
     return config().c_str();
 }
 
-void fill(Slot &slot)
-{
-    std::snprintf(slot.path, sizeof(slot.path), "%s/%s", folder_of(slot.place), slot.name);
-}
-
 const char *slot_for(const char *name, Place place)
 {
-    if (name == nullptr || std::strlen(name) >= sizeof(Slot::name))
+    if (name == nullptr || name[0] == '\0')
         return "";
     pthread_mutex_lock(&g_lock);
-    Slot *found = nullptr;
-    for (int i = 0; i < g_slot_count && found == nullptr; ++i)
-        if (g_slots[i].place == place && std::strcmp(g_slots[i].name, name) == 0)
-            found = &g_slots[i];
-    if (found == nullptr && g_slot_count < kSlots)
+    std::string full = std::string(folder_of(place)) + "/" + name;
+    auto &table = slots();
+    const char *result = nullptr;
+    for (const auto &entry : table)
     {
-        found = &g_slots[g_slot_count++];
-        std::snprintf(found->name, sizeof(found->name), "%s", name);
-        found->place = place;
-        fill(*found);
+        if (entry.path == full)
+        {
+            result = entry.path.c_str();
+            break;
+        }
+    }
+    if (result == nullptr)
+    {
+        table.push_back(Slot{std::move(full)});
+        result = table.back().path.c_str();
     }
     pthread_mutex_unlock(&g_lock);
-    return found != nullptr ? found->path : "";
+    return result;
 }
 
 bool is_file(const std::string &path)
@@ -223,6 +224,7 @@ void initialize()
         (void)setegid(getgid());
 
     // ---- every path, settled ----
+    pthread_mutex_lock(&g_lock);
     if (g_elevated)
     {
         app() = find_app();
@@ -233,9 +235,6 @@ void initialize()
     }
     for (const std::string *folder : {&config(), &cache(), &logs()})
         (void)mkdir(folder->c_str(), 0777);
-    pthread_mutex_lock(&g_lock);
-    for (int i = 0; i < g_slot_count; ++i)
-        fill(g_slots[i]);
     pthread_mutex_unlock(&g_lock);
 
     tv_log_move(logs().c_str());
@@ -262,14 +261,12 @@ bool select_profile(int user_id, std::string &error)
     if (!ptv::prepare_profile(g_elevated ? kDataRoot : kSandboxData, config(), user_id, paths,
                               error))
         return false;
+    pthread_mutex_lock(&g_lock);
     config() = std::move(paths.config);
     cache() = std::move(paths.cache);
     // The disposable sandbox test title exposes its diagnostics to the test
     // runner. Production profile data and logs retain private directories.
     logs() = TV_DEV_SCRIPTS != 0 && !g_elevated ? kSandboxLogs : std::move(paths.logs);
-    pthread_mutex_lock(&g_lock);
-    for (int i = 0; i < g_slot_count; ++i)
-        fill(g_slots[i]);
     pthread_mutex_unlock(&g_lock);
     tv_log_move(logs().c_str());
     return true;

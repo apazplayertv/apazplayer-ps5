@@ -317,15 +317,15 @@ TEST(PlaybackMenu, DrawsInColourBesideThePictureAndInsideTheCrop)
     ptv::PlaybackOsd osd(model, request);
     ASSERT_TRUE(osd.load_fonts(std::getenv("KIT_FONTS")));
     ASSERT_EQ(osd.input(IPTV_INPUT_OPTIONS, 1), 1);
-    // A dark red panel at the right: chroma leaves grey; the left of the picture is untouched.
+    // A dark blue panel at the right: chroma leaves grey; the left of the picture is untouched.
     std::vector<std::uint8_t> frame(1920 * 1080 * 3 / 2, 128);
     ASSERT_TRUE(osd.draw(frame.data(), frame.size(), 1920, 1080, 1920, 1080, 8, 2));
     const auto *chroma = frame.data() + 1920 * 1080;
-    unsigned red = 0;
+    unsigned colored = 0;
     for (unsigned y = 100; y < 500; ++y)
         for (unsigned x = 1300; x < 1860; x += 2)
-            red += chroma[y * 1920 + x + 1] > 136;
-    EXPECT_GT(red, 1000u);
+            colored += chroma[y * 1920 + x] > 129 || chroma[y * 1920 + x + 1] < 127;
+    EXPECT_GT(colored, 1000u);
     for (unsigned y = 0; y < 1080; y += 20)
         EXPECT_EQ(frame[y * 1920 + 600], 128) << y;
     // Main10, SDR and HDR: drawn in colour too.
@@ -335,7 +335,7 @@ TEST(PlaybackMenu, DrawsInColourBesideThePictureAndInsideTheCrop)
         ASSERT_TRUE(
             osd.draw(main10.data(), main10.size() * 2, 1920, 1080, 1920, 1080, 10, 3, {}, hdr));
         EXPECT_GT(std::count_if(main10.begin() + 1920 * 1080, main10.end(),
-                                [&](auto v) { return hdr ? v != 512 : v > 540; }),
+                                [&](auto v) { return hdr ? v != 512 : (v < 508 || v > 516); }),
                   1000)
             << hdr;
     }

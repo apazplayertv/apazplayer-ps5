@@ -13,6 +13,7 @@ class VodScreen
     {
     }
     void enter();
+    void enter_kind(VodKind kind);
     void update();
     void handle(const InputFrame &, ui::Feedback &);
     bool back();
@@ -31,7 +32,7 @@ class VodScreen
     bool at_top() const
     {
         return !details_open_ && !filters_open_ && !letters_focused_ &&
-               shared_.model.view.vod_focus < columns();
+               (columns()==1 ? shared_.model.view.vod_focus < columns() : toolbar_focused_);
     }
     bool on_letters() const
     {
@@ -82,6 +83,9 @@ class VodScreen
     float detail_scroll_ = 0;
     std::string detail_item_id_;
     // A held L2 or R2 keeps turning pages, faster the longer it is held.
+    bool toolbar_focused_=false;
+    int toolbar_focus_=0;
+    VodKind root_kind_ = VodKind::movies;
     int page_dir_ = 0;
     double page_started_ = 0.0, page_due_ = 0.0;
 };

@@ -26,6 +26,8 @@ void Model::end_search()
 {
     searching_ = false;
     stop_discovery();
+    if (cinema_)
+        return;
     if (vod_overview_)
     {
         // Back to the counts alone.
@@ -43,7 +45,7 @@ void Model::set_vod_overview(bool active, bool force)
     vod_overview_ = active;
     if (!active)
     {
-        if (!searching_)
+        if (!searching_ && !cinema_)
         {
             search_movies_.stop();
             search_shows_.stop();
@@ -541,7 +543,7 @@ bool Model::activate_search_result(const SearchResult &result)
 }
 bool Model::activate_search_vod(const SearchResult &result)
 {
-    if (!searching_ || result.source_id != source_id(active_source_) || pin_prompt() ||
+    if ((!searching_ && !cinema_) || result.source_id != source_id(active_source_) || pin_prompt() ||
         (result.kind != SearchResult::Kind::movie && result.kind != SearchResult::Kind::show))
         return false;
     const auto &library = result.kind == SearchResult::Kind::movie ? search_movies_ : search_shows_;

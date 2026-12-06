@@ -1,145 +1,297 @@
-// ProsperoTV - Continue watching, favorites and usual channels.
-// Copyright (C) 2026 BlackBearReloaded
+// ApazPlayer - Windows cinema experience, drawn natively for the PS5.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "tv/home_screen.hpp"
 #include "tv/draw.hpp"
 #include "tv/i18n.hpp"
+#include "tv/platform.hpp"
 #include <algorithm>
 namespace ptv
 {
+namespace
+{
+constexpr int visible=5;
+constexpr float card_width=330, card_step=350, shelf_step=276;
+void cover(gfx::DrawList &draw,Rect box,ImageTexture image,Color tint=kWhite,float radius=10)
+{
+    if(!image.id||image.width<=0||image.height<=0){draw.gradient_rect(box,radius,tone::panel_lit,tone::night);return;}
+    Rect uv{0,0,1,1};const float ratio=float(image.width)/image.height,target=box.w/box.h;
+    if(ratio>target){uv.w=target/ratio;uv.x=(1-uv.w)/2;}
+    else{uv.h=ratio/target;uv.y=(1-uv.h)/2;}
+    draw.image(image.id,box,uv,tint,radius);
+}
+void label(gfx::DrawList &draw,const ui::Fonts &fonts,const ui::FontRef &usual,const std::string &text,float x,float y,float size,float width,Color color)
+{
+    const auto &face=face_for(fonts,usual,text);
+    ui::text(draw,face,face.font->fit(readable(face,text),size,width),x,y,size,color);
+}
+void tile(ui::Canvas &canvas,const Shared &shared,const Model::HomeItem &item,Rect box,bool focused)
+{
+    auto &draw=canvas.list;
+    cover(draw,box,shared.images.find(item.logo));
+    if(focused)draw.bordered_rect(box.inset(-4),12,kClear,3,tone::accent);
+    if(item.on_demand&&item.duration_us)
+    {
+        const float progress=std::clamp(float(double(item.position_us)/item.duration_us),0.f,1.f);
+        draw.rounded_rect({box.x,box.y+box.h-4,box.w,4},1,kWhite.with_alpha(.2f));
+        draw.rounded_rect({box.x,box.y+box.h-4,box.w*progress,4},1,tone::accent);
+    }
+    label(draw,canvas.fonts,canvas.fonts.semibold,item.title,box.x,box.y+box.h+33,23,box.w,shared.theme.text);
+    std::string detail=item.detail;
+    if(item.cinema_kind<0&&item.duration_us>item.position_us)
+        detail=std::to_string((item.duration_us-item.position_us)/60000000)+tr(" min restantes");
+    label(draw,canvas.fonts,canvas.fonts.regular,detail,box.x,box.y+box.h+63,18,box.w,shared.theme.text_muted);
+}
+}
+void HomeScreen::refresh_saved_grid()
+{
+    saved_grid_.clear();
+    for(int kind=0;kind<3;++kind)if(saved_filter_==0||saved_filter_==kind+1)
+        saved_grid_.insert(saved_grid_.end(),saved_[kind].begin(),saved_[kind].end());
+    saved_focus_=std::clamp(saved_focus_,-1,std::max(-1,int(saved_grid_.size())-1));
+}
 void HomeScreen::update()
 {
-    if (revision_ == shared_.model.revision())
-        return;
-    revision_ = shared_.model.revision();
-    std::array<std::string, 3> selected;
-    for (unsigned i = 0; i < rows_.size(); ++i)
-        if (!rows_[i].empty())
-            selected[i] = rows_[i][focus_[i]].id;
-    rows_ = shared_.model.home_items();
-    for (unsigned i = 0; i < rows_.size(); ++i)
+    auto &model=shared_.model;
+    model.enable_cinema(true);
+    if(!saved_mode_&&!details_open_&&row_<0&&hero_action_==0&&featured_.size()>1&&
+       shared_.clock-carousel_at_>9 && shared_.clock-last_interaction_>9)
+    {hero_=(hero_+1)%int(featured_.size());carousel_at_=shared_.clock;}
+    if(!featured_.empty()&&requested_details_!=featured_[hero_].id)
+    {requested_details_=featured_[hero_].id;model.request_cinema_details(featured_[hero_]);}
+
+    const auto day=platform::unix_time()/86400;
+    if(revision_==model.revision()&&cinema_revision_==model.search_revision()&&day_==day&&source_==model.selected_source_id())return;
+    const std::string previous=featured_.empty()?"":featured_[hero_].id;
+    const bool source_changed=source_!=model.selected_source_id();
+    revision_=model.revision();cinema_revision_=model.search_revision();day_=day;source_=model.selected_source_id();
+    auto discoveries=model.cinema_items(); saved_=model.cinema_saved_items();
+    featured_.clear();
+    for(unsigned at=0;at<6&&featured_.size()<6;++at)
+        for(unsigned kind=0;kind<2&&featured_.size()<6;++kind)
+            if(at<discoveries[kind].size())featured_.push_back(discoveries[kind][at]);
+    if(featured_.empty()&&!discoveries[2].empty())featured_.push_back(discoveries[2][0]);
+    hero_=0;for(unsigned i=0;i<featured_.size();++i)if(featured_[i].id==previous)hero_=int(i);
+    if(previous.empty())carousel_at_=shared_.clock;
+    if(details_open_)detail_item_=model.describe_cinema(detail_item_);
+    shelves_.clear();auto resumes=model.home_items()[0];
+    std::erase_if(resumes,[](const auto &item){return !item.on_demand;});
+    if(!resumes.empty())shelves_.push_back({tr("Reprendre la lecture"),std::move(resumes),-1});
+    if(!discoveries[0].empty())shelves_.push_back({tr("Des films pour votre soirée"),std::move(discoveries[0]),0});
+    if(!discoveries[1].empty())shelves_.push_back({tr("Votre prochaine série"),std::move(discoveries[1]),1});
+    if(!saved_[2].empty())discoveries[2]=saved_[2];
+    if(!discoveries[2].empty())shelves_.push_back({tr("Votre télévision, en direct"),std::move(discoveries[2]),2});
+    focus_.resize(shelves_.size());top_.resize(shelves_.size());
+    for(unsigned i=0;i<shelves_.size();++i)
     {
-        for (unsigned row = 0; row < rows_[i].size(); ++row)
-            if (rows_[i][row].id == selected[i])
-                focus_[i] = static_cast<int>(row);
-        focus_[i] = std::clamp(focus_[i], 0, std::max(0, int(rows_[i].size()) - 1));
-        top_[i] = std::clamp(top_[i], std::max(0, focus_[i] - 4), focus_[i]);
+        focus_[i]=std::clamp(focus_[i],0,int(shelves_[i].items.size())-1);
+        top_[i]=std::clamp(top_[i],std::max(0,focus_[i]-visible+1),focus_[i]);
     }
+    row_=source_changed?-1:std::clamp(row_,-1,int(shelves_.size())-1);
+    if(source_changed){details_open_=false;saved_focus_=-1;}
+    refresh_saved_grid();
 }
-void HomeScreen::handle(const InputFrame &input, ui::Feedback &feedback)
+const Model::HomeItem *HomeScreen::selected() const
+{
+    if(row_<0)return featured_.empty()?nullptr:&featured_[hero_];
+    return &shelves_[row_].items[focus_[row_]];
+}
+bool HomeScreen::is_saved(const Model::HomeItem &item) const
+{
+    if(item.cinema_kind<0||item.cinema_kind>2)return false;
+    return std::any_of(saved_[item.cinema_kind].begin(),saved_[item.cinema_kind].end(),[&](const auto &saved){return saved.id==item.id;});
+}
+void HomeScreen::activate(const Model::HomeItem &item,ui::Feedback &feedback)
+{
+    const bool ok=shared_.model.play_cinema(item);
+    if(ok&&item.cinema_kind==1){library_requested_=true;library_kind_=1;}
+    if(!ok)shared_.toasts.push(ui::StatusKind::warning,tr("Ce contenu n’est plus disponible dans votre source."));
+    feedback.play(ok?audio::Cue::select:audio::Cue::error);
+}
+void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
 {
     update();
-    if (input.nav == Direction::left || input.nav == Direction::right)
+    if(input.nav!=Direction::none||input.pressed){last_interaction_=shared_.clock;carousel_at_=shared_.clock;}
+    if(details_open_)
     {
-        column_ = std::clamp(column_ + (input.nav == Direction::left ? -1 : 1), 0, 2);
-        feedback.play(audio::Cue::focus);
+        if(input.is_pressed(Action::back)||input.is_pressed(Action::west)){details_open_=false;return;}
+        if(input.is_pressed(Action::confirm))activate(detail_item_,feedback);
+        return;
     }
-    else if (input.nav == Direction::up || input.nav == Direction::down ||
-             input.is_pressed(Action::jump_prev) || input.is_pressed(Action::jump_next))
+    if(input.nav==Direction::up)row_=std::max(-1,row_-1);
+    else if(input.nav==Direction::down)row_=std::min(int(shelves_.size())-1,row_+1);
+    if(row_<0)
     {
-        const int move = input.is_pressed(Action::jump_prev)   ? -5
-                         : input.is_pressed(Action::jump_next) ? 5
-                         : input.nav == Direction::up          ? -1
-                                                               : 1;
-        focus_[column_] =
-            std::clamp(focus_[column_] + move, 0, std::max(0, int(rows_[column_].size()) - 1));
-        top_[column_] =
-            std::clamp(top_[column_], std::max(0, focus_[column_] - 4), focus_[column_]);
-        feedback.play(audio::Cue::focus);
+        if(!featured_.empty())
+        {
+            if(input.is_pressed(Action::jump_next)||input.is_pressed(Action::jump_prev))
+                hero_=(hero_+(input.is_pressed(Action::jump_next)?1:int(featured_.size())-1))%int(featured_.size());
+            else if(input.nav==Direction::left||input.nav==Direction::right)
+            {
+                hero_action_+=input.nav==Direction::left?-1:1;
+                if(hero_action_<0){hero_=(hero_+int(featured_.size())-1)%int(featured_.size());hero_action_=0;}
+                if(hero_action_>2){hero_=(hero_+1)%int(featured_.size());hero_action_=0;}
+            }
+        }
+        if(input.is_pressed(Action::confirm))
+        {
+            if(!shared_.model.is_set_up(shared_.model.active_source())){sources_requested_=true;return;}
+            if(featured_.empty()){library_requested_=true;library_kind_=0;return;}
+            if(hero_action_==0)activate(featured_[hero_],feedback);
+            else if(hero_action_==1){shared_.model.toggle_cinema_favorite(featured_[hero_]);update();}
+            else{detail_item_=featured_[hero_];details_open_=true;shared_.model.request_cinema_details(detail_item_);}
+        }
     }
-    else if (input.is_pressed(Action::confirm) && !rows_[column_].empty())
+    else
     {
-        const auto &item = rows_[column_][focus_[column_]];
-        const bool ok = shared_.model.play_home(item.id, item.on_demand);
-        feedback.play(ok ? audio::Cue::select : audio::Cue::error);
-        if (!ok)
-            shared_.toasts.push(ui::StatusKind::warning, tr("Channel unavailable or locked"));
+        int &at=focus_[row_];const int count=int(shelves_[row_].items.size());
+        int move=input.nav==Direction::left?-1:input.nav==Direction::right?1:0;
+        if(input.is_pressed(Action::jump_next))move=visible;
+        if(input.is_pressed(Action::jump_prev))move=-visible;
+        at=std::clamp(at+move,0,count-1);top_[row_]=std::clamp(top_[row_],std::max(0,at-visible+1),at);
+        if(input.is_pressed(Action::confirm))activate(shelves_[row_].items[at],feedback);
+        if(input.is_pressed(Action::west)){shared_.model.toggle_cinema_favorite(shelves_[row_].items[at]);update();}
+        if(input.is_pressed(Action::touch)){detail_item_=shelves_[row_].items[at];details_open_=true;shared_.model.request_cinema_details(detail_item_);}
     }
+}
+void HomeScreen::handle_saved(const InputFrame &input,ui::Feedback &feedback)
+{
+    update();
+    if(details_open_){handle(input,feedback);return;}
+    if(saved_focus_<0)
+    {
+        const int move=input.nav==Direction::left?-1:input.nav==Direction::right?1:0;
+        saved_filter_=std::clamp(saved_filter_+move,0,3);refresh_saved_grid();
+        if((input.nav==Direction::down||input.is_pressed(Action::confirm))&&!saved_grid_.empty())saved_focus_=0;
+        return;
+    }
+    if(input.nav==Direction::up&&saved_focus_<visible){saved_focus_=-1;return;}
+    const int move=input.nav==Direction::left?-1:input.nav==Direction::right?1:input.nav==Direction::up?-visible:input.nav==Direction::down?visible:0;
+    saved_focus_=std::clamp(saved_focus_+move,0,std::max(0,int(saved_grid_.size())-1));
+    if(saved_grid_.empty())return;
+    const auto item=saved_grid_[saved_focus_];
+    if(input.is_pressed(Action::confirm))activate(item,feedback);
+    if(input.is_pressed(Action::west)){shared_.model.toggle_cinema_favorite(item);update();}
+    if(input.is_pressed(Action::touch)){detail_item_=item;details_open_=true;shared_.model.request_cinema_details(detail_item_);}
 }
 std::vector<std::string> HomeScreen::image_urls() const
 {
-    std::vector<std::string> result;
-    for (unsigned column = 0; column < rows_.size(); ++column)
-        for (int row = top_[column]; row < int(rows_[column].size()) && row < top_[column] + 5;
-             ++row)
-            if (!rows_[column][row].logo.empty())
-                result.push_back(rows_[column][row].logo);
-    return result;
+    std::vector<std::string> urls;
+    const auto add=[&](const Model::HomeItem &item){if(!item.logo.empty()&&std::find(urls.begin(),urls.end(),item.logo)==urls.end())urls.push_back(item.logo);};
+    if(saved_mode_)
+    {
+        const int first=std::max(0,saved_focus_/visible-1)*visible;
+        for(int i=first;i<int(saved_grid_.size())&&i<first+visible*3;++i)add(saved_grid_[i]);
+    }
+    else
+    {
+        if(!featured_.empty()){add(featured_[hero_]);add(featured_[(hero_+1)%featured_.size()]);}
+        const int first=std::max(0,row_-1);
+        for(int i=first;i<int(shelves_.size())&&i<first+3;++i)
+            for(int at=top_[i];at<int(shelves_[i].items.size())&&at<top_[i]+visible;++at)add(shelves_[i].items[at]);
+    }
+    if(details_open_)add(detail_item_);
+    return urls;
+}
+void HomeScreen::details(ui::Canvas &canvas) const
+{
+    if(!details_open_)return;
+    auto &draw=canvas.list;const auto &fonts=canvas.fonts;
+    draw.rounded_rect({0,140,1920,850},0,tone::night.with_alpha(.94f));
+    const Rect modal{280,200,1360,690};draw.bordered_rect(modal,20,tone::panel,1,kWhite.with_alpha(.12f));
+    cover(draw,{314,234,320,470},shared_.images.find(detail_item_.logo));
+    const auto &face=title_face(fonts,detail_item_.title);
+    ui::paragraph(draw,face,readable(face,detail_item_.title),680,300,43,900,54,shared_.theme.text,3);
+    label(draw,fonts,fonts.regular,detail_item_.year+"   "+detail_item_.genre,680,455,22,880,tone::accent);
+    const auto text=detail_item_.plot.empty()?tr("Retrouvez ce programme dans votre catalogue. Les informations détaillées dépendent de votre fournisseur."):detail_item_.plot;
+    const auto &body=face_for(fonts,fonts.regular,text);ui::paragraph(draw,body,readable(body,text),680,510,23,880,36,shared_.theme.text_muted,7);
+    draw.rounded_rect({680,800,260,54},9,tone::accent);ui::text(draw,fonts.semibold,tr("Croix · Regarder"),707,835,23,tone::ink);
+    ui::text(draw,fonts.regular,tr("Rond · Fermer"),1320,835,20,shared_.theme.text_muted);
 }
 void HomeScreen::draw(ui::Canvas &canvas) const
 {
-    const auto &theme = shared_.theme;
-    const auto &fonts = canvas.fonts;
-    auto &list = canvas.list;
-    const char *titles[] = {"Continue watching", "Favorites", "On your usual channels"};
-    const char *empty[] = {
-        "Your unfinished movies, episodes and last live channel appear here.",
-        "Favorite a channel in Live TV to keep it here.",
-        "Watch channels to build this list. Programme details appear when a guide is available."};
-    for (unsigned column = 0; column < rows_.size(); ++column)
+    auto &draw=canvas.list;const auto &fonts=canvas.fonts;const auto &theme=shared_.theme;
+    const bool no_source=!shared_.model.is_set_up(shared_.model.active_source());
+    const float scroll=row_>0?row_*shelf_step:0;
+    draw.push_clip({48,142,1824,845});
+    const Rect hero{kMargin,148-scroll,1728,510};
+    const Model::HomeItem *item=featured_.empty()?nullptr:&featured_[hero_];
+    draw.rounded_rect(hero,16,tone::panel);
+    if(item)
     {
-        const float x = kMargin + column * 584;
-        ui::text(list, fonts.semibold, tr(titles[column]), x, 204, 27, theme.text);
-        if (rows_[column].empty())
+        const auto image=shared_.images.find(item->logo);
+        cover(draw,hero,image,kWhite.with_alpha(.28f),16);
+        draw.gradient_rect_h(hero,16,tone::night,tone::night.with_alpha(.05f));
+        draw.gradient_rect({hero.x,hero.y+hero.h-130,hero.w,130},0,tone::night.with_alpha(0),tone::night);
+        if(image.id)
         {
-            list.bordered_rect({x, 232, 552, 592}, 18, kWhite.with_alpha(.025f),
-                               int(column) == column_ ? 2 : 0, tone::accent);
-            if (int(column) == column_)
-                list.rounded_rect({x + 8, 252, 5, 52}, 2, tone::accent);
-            ui::paragraph(list, fonts.regular, tr(empty[column]), x + 24, 298, 24, 504, 38,
-                          theme.text_muted, 8);
+            const float h=480,w=std::min(530.f,h*image.width/image.height);
+            draw.image(image.id,{hero.x+hero.w-580+(530-w)/2,hero.y+15,w,h},{0,0,1,1},kWhite,8);
         }
-        for (int row = top_[column]; row < int(rows_[column].size()) && row < top_[column] + 5;
-             ++row)
-        {
-            const auto &item = rows_[column][row];
-            const float y = 232 + (row - top_[column]) * 120;
-            const bool selected = int(column) == column_ && row == focus_[column];
-            list.bordered_rect({x, y, 552, 112}, 15, kWhite.with_alpha(selected ? .12f : .035f),
-                               selected ? 2 : 0, tone::accent);
-            if (selected)
-                list.rounded_rect({x + 7, y + 14, 5, 84}, 2, tone::accent);
-            const auto image = shared_.images.find(item.logo);
-            if (image.id)
-            {
-                const float scale = std::min(60.f / image.width, 68.f / image.height);
-                list.image(image.id,
-                           {x + 16 + (60 - image.width * scale) / 2,
-                            y + 18 + (68 - image.height * scale) / 2, image.width * scale,
-                            image.height * scale},
-                           {0, 0, 1, 1}, kWhite);
-            }
-            const float text_x = x + (image.id ? 92 : 18), width = x + 532 - text_x;
-            const auto &title = face_for(fonts, fonts.semibold, item.title);
-            const auto &detail = face_for(fonts, fonts.regular, item.detail);
-            ui::text(list, title, title.font->fit(readable(title, item.title), 24, width), text_x,
-                     y + 34, 24, theme.text);
-            ui::text(list, detail, detail.font->fit(readable(detail, item.detail), 20, width),
-                     text_x, y + 66, 20, theme.text_muted);
-            if (item.on_demand)
-            {
-                const auto minutes = item.position_us / 60000000;
-                const auto text = std::to_string(minutes) + tr(" min watched");
-                ui::text(list, fonts.regular, text, text_x, y + 94, 18, theme.text_muted);
-                if (item.duration_us)
-                {
-                    const float fraction =
-                        std::clamp(float(double(item.position_us) / item.duration_us), 0.f, 1.f);
-                    list.rounded_rect({x + 18, y + 106, 516 * fraction, 3}, 1, tone::accent);
-                }
-            }
-        }
-        if (!rows_[column].empty())
-            ui::text(list, fonts.regular,
-                     std::to_string(focus_[column] + 1) + " / " +
-                         std::to_string(rows_[column].size()),
-                     x, 864, 19, theme.text_muted);
     }
-    const auto *source = shared_.model.saved_source(shared_.model.selected_source_id());
-    const std::string scope =
-        std::string(tr("Current source")) + ": " + (source ? source->name : tr("None yet"));
-    const auto &face = face_for(fonts, fonts.regular, scope);
-    ui::text(list, face, face.font->fit(readable(face, scope), 22, 1728), kMargin, 931, 22,
-             theme.text_muted);
+    const float left=hero.x+48;
+    ui::text(draw,fonts.semibold,no_source?tr("VOTRE CINÉMA, VOTRE TÉLÉVISION"):tr("À DÉCOUVRIR SUR APAZPLAYER"),left,hero.y+76,17,tone::accent,gfx::Align::left,2);
+    const std::string title=item?item->title:no_source?tr("Bienvenue chez vous."):tr("Votre prochain moment est ici.");
+    const auto &face=title_face(fonts,title);
+    ui::paragraph(draw,face,readable(face,title),left,hero.y+148,57,1000,67,theme.text,2);
+    std::string meta=item?(item->cinema_kind==0?tr("Film"):item->cinema_kind==1?tr("Série"):tr("TV en direct")):"";
+    if(item&&!item->year.empty())meta+="   "+item->year;
+    if(item&&!item->rating.empty())meta+="   ★ "+item->rating;
+    label(draw,fonts,fonts.regular,meta,left,hero.y+288,23,960,theme.text);
+    const std::string copy=item?(item->plot.empty()?tr("Installez-vous. Retrouvez ce titre et tout votre catalogue dans votre espace."):item->plot):no_source?tr("Ajoutez votre source M3U ou votre compte Xtream pour profiter de vos programmes."):tr("Chargement de votre catalogue. Vos films et vos séries apparaîtront ici dès qu’ils seront prêts.");
+    const auto &body=face_for(fonts,fonts.regular,copy);
+    ui::paragraph(draw,body,readable(body,copy),left,hero.y+333,22,800,34,theme.text_muted,2);
+    const Rect watch{left,hero.y+407,item?250.f:330.f,60};
+    draw.rounded_rect(watch,9,tone::accent);
+    if(row_<0&&hero_action_==0)draw.bordered_rect(watch.inset(-5),12,kClear,2,kWhite);
+    ui::text(draw,fonts.semibold,item?tr("▶  Regarder"):no_source?tr("Ajouter une source"):tr("Explorer les films"),watch.x+22,watch.y+39,24,tone::ink);
+    if(item)
+    {
+        for(int action=1;action<=2;++action)
+        {
+            const Rect box{left+270+(action-1)*78,hero.y+407,60,60};
+            draw.rounded_rect(box,30,kWhite.with_alpha(.14f));
+            if(row_<0&&hero_action_==action)draw.bordered_rect(box.inset(-4),34,kClear,2,tone::accent);
+            ui::text(draw,fonts.semibold,action==1?(is_saved(*item)?"✓":"+"):"i",box.cx(),box.y+40,32,theme.text,gfx::Align::center);
+        }
+        if(featured_.size()>1)
+        {
+            ui::text(draw,fonts.regular,"‹",hero.x-30,hero.cy()+20,58,theme.text);
+            ui::text(draw,fonts.regular,"›",hero.x+hero.w+18,hero.cy()+20,58,theme.text);
+            for(unsigned i=0;i<featured_.size();++i)draw.rounded_rect({870+i*26.f,hero.y+hero.h-17,i==unsigned(hero_)?22.f:8.f,8},4,i==unsigned(hero_)?tone::accent:kWhite.with_alpha(.35f));
+        }
+    }
+    for(unsigned row=0;row<shelves_.size();++row)
+    {
+        const float y=712+row*shelf_step-scroll;if(y>1000||y+240<142)continue;
+        ui::text(draw,fonts.semibold,shelves_[row].title,kMargin,y,29,theme.text);
+        ui::text(draw,fonts.regular,"‹    ›",1824,y,27,tone::accent,gfx::Align::right);
+        for(int at=top_[row];at<int(shelves_[row].items.size())&&at<top_[row]+visible;++at)
+            tile(canvas,shared_,shelves_[row].items[at],{kMargin+(at-top_[row])*card_step,y+24,card_width,158},row_==int(row)&&at==focus_[row]);
+    }
+    draw.pop_clip();details(canvas);
 }
-} // namespace ptv
+void HomeScreen::draw_saved(ui::Canvas &canvas) const
+{
+    auto &draw=canvas.list;const auto &fonts=canvas.fonts;
+    ui::text(draw,fonts.semibold,tr("Ma liste"),kMargin,217,47,shared_.theme.text);
+    ui::text(draw,fonts.regular,tr("Vos envies et vos chaînes favorites, toujours à portée de main."),kMargin,261,22,shared_.theme.text_muted);
+    const char *filters[]={tr("Tout"),tr("Films"),tr("Séries"),tr("TV en direct")};float x=kMargin;
+    for(int i=0;i<4;++i)
+    {
+        const float w=fonts.semibold.measure(filters[i],21)+42;
+        const Rect chip{x,300,w,47};draw.rounded_rect(chip,24,i==saved_filter_?tone::accent:tone::panel);
+        if(saved_focus_<0&&i==saved_filter_)draw.bordered_rect(chip.inset(-4),27,kClear,2,kWhite);
+        ui::text(draw,fonts.semibold,filters[i],x+21,331,21,i==saved_filter_?tone::ink:shared_.theme.text);
+        x+=w+14;
+    }
+    if(saved_grid_.empty())
+    {
+        ui::text(draw,fonts.semibold,tr("Votre liste n’attend que vous."),kMargin,475,35,shared_.theme.text);
+        ui::paragraph(draw,fonts.regular,tr("Ajoutez un film, une série ou une chaîne avec le bouton + ou Carré pour les retrouver ici."),kMargin,535,24,1100,38,shared_.theme.text_muted,3);
+    }
+    const int first=std::max(0,saved_focus_/visible-1)*visible;
+    for(int i=first;i<int(saved_grid_.size())&&i<first+visible*2;++i)
+        tile(canvas,shared_,saved_grid_[i],{kMargin+((i-first)%visible)*card_step,393+((i-first)/visible)*276.f,card_width,170},i==saved_focus_);
+    details(canvas);
+}
+}

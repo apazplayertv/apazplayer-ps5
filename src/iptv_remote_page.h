@@ -3,27 +3,27 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 R"REMOTE(<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#190807"><title>ProsperoTV Remote</title>
+<meta name="theme-color" content="#00050d"><title>ApazPlayer Remote</title>
 <link rel="icon" type="image/png" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png">
 <style>
-:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#190807;color:#fff2df}
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#00050d;color:#edf7ff}
 *{box-sizing:border-box}body{margin:0;padding:24px 20px max(24px,env(safe-area-inset-bottom))}
 main{max-width:420px;margin:auto}header{display:flex;align-items:center;gap:14px;margin-bottom:24px}
 .logo{width:56px;height:56px;border-radius:14px;flex-shrink:0;object-fit:cover}
-h1{font-size:23px;margin:0}header p{margin:3px 0 0;color:#d3b6a8;font-size:14px}
-.card{background:#2b100d;border:1px solid #633428;border-radius:20px;padding:20px;margin:16px 0}
-label{display:block;color:#e8b968;font-size:13px;font-weight:700;letter-spacing:.08em;margin-bottom:10px}
-input,button,select{font:inherit;border:1px solid #81503e;border-radius:12px;color:inherit;min-height:52px}
-input,select{background:#190807;padding:13px;width:100%;font-size:18px}button{background:#3e1812;padding:12px;cursor:pointer;touch-action:manipulation}
-button:hover{background:#7d2412}button:active{transform:scale(.96)}button:focus-visible,input:focus-visible{outline:3px solid #fff2df;outline-offset:3px}
-button:disabled{opacity:.5;cursor:wait}.primary{background:#ff9445;color:#190807;font-weight:750}.primary:hover{background:#ffc276}
-.row{display:flex;gap:10px;margin-top:12px}.row>*{flex:1}.muted{font-size:13px;color:#d3b6a8;line-height:1.5}
-#status{min-height:24px;color:#e8b968;font-size:14px;margin:0 2px}.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:310px;margin:22px auto}
+h1{font-size:23px;margin:0}header p{margin:3px 0 0;color:#9db6cc;font-size:14px}
+.card{background:#0b1626;border:1px solid #243b55;border-radius:20px;padding:20px;margin:16px 0}
+label{display:block;color:#7ccbff;font-size:13px;font-weight:700;letter-spacing:.08em;margin-bottom:10px}
+input,button,select{font:inherit;border:1px solid #2e4c6d;border-radius:12px;color:inherit;min-height:52px}
+input,select{background:#060e1a;padding:13px;width:100%;font-size:18px}button{background:#12243a;padding:12px;cursor:pointer;touch-action:manipulation}
+button:hover{background:#1b3554}button:active{transform:scale(.96)}button:focus-visible,input:focus-visible{outline:3px solid #9fe7ff;outline-offset:3px}
+button:disabled{opacity:.5;cursor:wait}.primary{background:#45b8ff;color:#001625;font-weight:750}.primary:hover{background:#82d1ff}
+.row{display:flex;gap:10px;margin-top:12px}.row>*{flex:1}.muted{font-size:13px;color:#9db6cc;line-height:1.5}
+#status{min-height:24px;color:#7ccbff;font-size:14px;margin:0 2px}.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:310px;margin:22px auto}
 .pad button{height:76px;font-size:26px}.pad .ok{font-size:18px}#up{grid-column:2}#left{grid-column:1}#down{grid-column:2}
-fieldset{border:0;padding:0;margin:0;min-width:0}[hidden]{display:none!important}footer{text-align:center;color:#d3b6a8;font-size:12px;margin-top:20px}
-input[type=range]{padding:0;min-height:44px;accent-color:#ff9445;cursor:pointer}output{float:right;font-variant-numeric:tabular-nums}
+fieldset{border:0;padding:0;margin:0;min-width:0}[hidden]{display:none!important}footer{text-align:center;color:#9db6cc;font-size:12px;margin-top:20px}
+input[type=range]{padding:0;min-height:44px;accent-color:#45b8ff;cursor:pointer}output{float:right;font-variant-numeric:tabular-nums}
 </style></head><body><main>
-<header><img class="logo" src="/icon.png" width="56" height="56" alt=""><div><h1>ProsperoTV</h1><p>Your phone. Your remote.</p></div></header>
+<header><img class="logo" src="/icon.png" width="56" height="56" alt=""><div><h1>ApazPlayer</h1><p>Your phone. Your remote.</p></div></header>
 <p id="status" role="status" aria-live="polite">Pair with the code on your TV</p>
 <form id="pair" class="card"><label for="pin">TV PAIRING CODE</label>
 <input id="pin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required placeholder="6-digit code">
@@ -41,7 +41,7 @@ input[type=range]{padding:0;min-height:44px;accent-color:#ff9445;cursor:pointer}
 <div class="row"><button data-key="pause">Pause / resume live TV</button><button data-key="live">Back to live</button></div>
 <div class="row"><button data-key="tracks">Audio &amp; subtitles</button><button data-key="channels">Channel list</button></div>
 <p class="muted">During live playback, Left and Right move through the retained programme in 30-second steps.</p>
-<div class="card"><label for="volume">VOLUME <output id="volume-value" for="volume">100%</output></label><input id="volume" type="range" min="0" max="100" step="1" value="100" aria-valuetext="100 percent"><p class="muted">Controls ProsperoTV sound. Set to 0 to mute.</p></div>
+<div class="card"><label for="volume">VOLUME <output id="volume-value" for="volume">100%</output></label><input id="volume" type="range" min="0" max="100" step="1" value="100" aria-valuetext="100 percent"><p class="muted">Controls ApazPlayer sound. Set to 0 to mute.</p></div>
 <form id="search" class="card"><label for="query">FIND A CHANNEL</label>
 <input id="query" type="search" maxlength="78" enterkeyhint="search" autocomplete="off" placeholder="Type with your phone keyboard">
 <div class="row"><button class="primary" type="submit">Search on TV</button><button id="clear" type="button">Clear</button></div>
@@ -79,7 +79,7 @@ input[type=range]{padding:0;min-height:44px;accent-color:#ff9445;cursor:pointer}
 <div class="row"><button id="source-remove" type="button">Remove source</button></div>
 </form></div></section>
 <button id="disconnect" type="button" style="width:100%">Forget this phone</button>
-</fieldset><footer>Local network remote · ProsperoTV</footer></main>
+</fieldset><footer>Local network remote · ApazPlayer</footer></main>
 <script>
 const $=id=>document.getElementById(id);
 let paired=false,busy=false,volumeEditing=false,volumePending=null,volumeSending=false;

@@ -392,6 +392,7 @@ typedef struct backend_state
     _Atomic int audio_sync_pending;
     // The sound's clock: the timestamp of the audio frame last handed to the
     // output, and when. The picture is paced against it (pace_before_present).
+    _Atomic uint32_t audio_clock_seq;
     _Atomic uint64_t audio_clock_pts_us;
     _Atomic uint64_t audio_clock_time_us;
     _Atomic uint32_t audio_clock_generation;
@@ -908,9 +909,13 @@ static void publish_audio_clock(backend_state_t *state, uint64_t pts)
 {
     if (pts == UINT64_MAX)
         return;
-    atomic_store(&state->audio_clock_generation, state->audio_generation);
-    atomic_store(&state->audio_clock_pts_us, pts);
-    atomic_store_explicit(&state->audio_clock_time_us, monotonic_us(), memory_order_release);
+    const uint32_t seq = atomic_load_explicit(&state->audio_clock_seq, memory_order_relaxed);
+    atomic_store_explicit(&state->audio_clock_seq, seq + 1u, memory_order_release);
+    atomic_store_explicit(&state->audio_clock_generation, state->audio_generation,
+                          memory_order_relaxed);
+    atomic_store_explicit(&state->audio_clock_pts_us, pts, memory_order_relaxed);
+    atomic_store_explicit(&state->audio_clock_time_us, monotonic_us(), memory_order_relaxed);
+    atomic_store_explicit(&state->audio_clock_seq, seq + 2u, memory_order_release);
 }
 
 static int32_t audio_sink_volume(audio_sink_t *sink)
@@ -1304,14 +1309,28 @@ static int32_t disable_audio_internal(backend_state_t *state, int32_t result)
 // starved, or from before a seek.
 static int audio_clock_now(const backend_state_t *state, uint64_t now, uint64_t *pts_us)
 {
-    const uint64_t at = atomic_load_explicit(&state->audio_clock_time_us, memory_order_acquire);
-    const uint64_t pts = atomic_load(&state->audio_clock_pts_us);
+    uint64_t at = 0;
+    uint64_t pts = UINT64_MAX;
+    uint32_t generation = 0;
+    for (int attempt = 0; attempt < 8; ++attempt)
+    {
+        const uint32_t seq1 = atomic_load_explicit(&state->audio_clock_seq, memory_order_acquire);
+        if (seq1 & 1u)
+            continue;
+        at = atomic_load_explicit(&state->audio_clock_time_us, memory_order_relaxed);
+        pts = atomic_load_explicit(&state->audio_clock_pts_us, memory_order_relaxed);
+        generation = atomic_load_explicit(&state->audio_clock_generation, memory_order_relaxed);
+        atomic_thread_fence(memory_order_acquire);
+        if (atomic_load_explicit(&state->audio_clock_seq, memory_order_relaxed) == seq1)
+            break;
+        if (attempt == 7)
+            return 0;
+    }
     // A moment before the stamp is asked for too: when a flip a few milliseconds ago showed
     // a picture.
     if (!at || pts == UINT64_MAX || (now < at && at - now > UINT64_C(250000)) ||
         (now >= at && now - at > UINT64_C(250000)) || atomic_load(&state->audio_sync_pending) ||
-        atomic_load(&state->paused) ||
-        atomic_load(&state->audio_clock_generation) != state->video_generation)
+        atomic_load(&state->paused) || generation != state->video_generation)
         return 0;
     if (now < at)
     {

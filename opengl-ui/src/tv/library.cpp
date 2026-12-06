@@ -788,4 +788,21 @@ bool Library::set_guide_mapping(std::int64_t source, std::string_view channel,
     return change.integer(1, source) && change.text(2, channel) && change.text(3, guide_id) &&
            change.done() && sqlite3_changes(db_) != 0;
 }
+std::vector<MediaFavorite> Library::media_favorites(std::uint64_t source) const
+{
+    std::vector<MediaFavorite> result;
+    Statement query(db_, "SELECT kind,id,title,detail,logo FROM apaz_media_favorites WHERE source=?1 ORDER BY rowid DESC LIMIT 5000");
+    if (query.text(1, std::to_string(source))) while (query.row())
+        result.push_back({sqlite3_column_int(query.stmt,0),query.string(1),query.string(2),query.string(3),query.string(4)});
+    return result;
+}
+bool Library::save_media_favorite(std::uint64_t source, const MediaFavorite &item, bool saved)
+{
+    if (!db_ || item.kind < 0 || item.kind > 1 || !valid_text(item.id,1024) || (saved && !valid_text(item.title,2048)) || item.detail.size()>2048 || item.logo.size()>4096) return false;
+    if (sqlite3_exec(db_, "CREATE TABLE IF NOT EXISTS apaz_media_favorites(source TEXT NOT NULL,kind INTEGER NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,detail TEXT NOT NULL,logo TEXT NOT NULL,PRIMARY KEY(source,kind,id))", nullptr,nullptr,nullptr) != SQLITE_OK) return false;
+    Statement query(db_, saved ? "INSERT OR REPLACE INTO apaz_media_favorites VALUES(?1,?2,?3,?4,?5,?6)" : "DELETE FROM apaz_media_favorites WHERE source=?1 AND kind=?2 AND id=?3");
+    return query.text(1,std::to_string(source)) && query.integer(2,item.kind) && query.text(3,item.id) &&
+        (!saved || (query.text(4,item.title)&&query.text(5,item.detail)&&query.text(6,item.logo))) && query.done();
+}
+
 } // namespace ptv

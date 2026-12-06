@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <vector>
@@ -434,6 +435,9 @@ int main(int argc, char **argv)
         std::remove((data_dir + "/" + name).c_str());
     std::remove((data_dir + "/prosperotv-library.sqlite3").c_str());
     std::remove((data_dir + "/prosperotv-catalog.sqlite3.guide.sqlite3").c_str());
+    if(std::getenv("APAZ_DESIGN_REVIEW"))
+        for(const auto &file:std::filesystem::directory_iterator(data_dir))
+            if(file.is_regular_file())std::remove(file.path().c_str()); // Only the renderer's own synthetic data directory.
     g_roadmap_playlist = output + "/roadmap.m3u";
     g_roadmap_guide = output + "/roadmap.xml";
     g_roadmap_logo = output + "/test-logo.png";
@@ -510,6 +514,26 @@ int main(int argc, char **argv)
             series,
             R"({"episodes":{"1":[{"id":200,"title":"The world beneath our feet","episode_num":1,"container_extension":"mp4"},{"id":201,"title":"Ocean currents","episode_num":2,"container_extension":"mp4"},{"id":202,"title":"Following the seasons","episode_num":3,"container_extension":"mp4"}],"2":[{"id":210,"title":"A new chapter","episode_num":1,"container_extension":"mp4"}]}})");
     }
+    if (std::getenv("APAZ_DESIGN_REVIEW"))
+    {
+        const iptv::XtreamCredentials account{"https://provider.example.invalid","viewer","demo"};
+        for(int i=0;i<8;++i)host::set_network_response("https://cinema.example.invalid/"+std::to_string(i)+".png",output+"/cinema-fixtures/poster-"+std::to_string(i)+".png");
+        const auto response=[&](std::string_view action,std::string_view body){std::string url;iptv::BuildXtreamApiUrl(account,action,&url);const auto file=output+"/cinema-"+std::string(action)+".json";std::ofstream(file)<<body;host::set_network_response(url,file);};
+        response("get_vod_streams",R"JSON([{"stream_id": 10, "name": "L’autre rive", "category_id": 2, "stream_icon": "https://cinema.example.invalid/0.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}, {"stream_id": 11, "name": "Le dernier sommet", "category_id": 3, "stream_icon": "https://cinema.example.invalid/1.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}, {"stream_id": 12, "name": "Les forêts vivantes", "category_id": 2, "stream_icon": "https://cinema.example.invalid/2.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}, {"stream_id": 13, "name": "Le vent se lève", "category_id": 3, "stream_icon": "https://cinema.example.invalid/3.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}, {"stream_id": 14, "name": "Au bout du voyage", "category_id": 2, "stream_icon": "https://cinema.example.invalid/4.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}, {"stream_id": 15, "name": "La ville des lumières", "category_id": 3, "stream_icon": "https://cinema.example.invalid/5.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}, {"stream_id": 16, "name": "Horizon bleu", "category_id": 2, "stream_icon": "https://cinema.example.invalid/6.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}, {"stream_id": 17, "name": "Une nuit à Paris", "category_id": 3, "stream_icon": "https://cinema.example.invalid/7.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}, {"stream_id": 18, "name": "La traversée", "category_id": 2, "stream_icon": "https://cinema.example.invalid/0.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}, {"stream_id": 19, "name": "L’île oubliée", "category_id": 3, "stream_icon": "https://cinema.example.invalid/1.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}, {"stream_id": 20, "name": "Sous les étoiles", "category_id": 2, "stream_icon": "https://cinema.example.invalid/2.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}, {"stream_id": 21, "name": "Un été ensemble", "category_id": 3, "stream_icon": "https://cinema.example.invalid/3.png", "container_extension": "mp4", "rating": 8.1, "year": "2025"}])JSON");
+        response("get_series",R"JSON([{"series_id": 20, "name": "Station 09", "category_id": 4, "cover": "https://cinema.example.invalid/3.png", "rating": 8.3, "plot": "Des destins se croisent, au fil d’une aventure à découvrir à votre rythme.", "genre": "Drame"}, {"series_id": 21, "name": "Minuit solaire", "category_id": 4, "cover": "https://cinema.example.invalid/4.png", "rating": 8.3, "plot": "Des destins se croisent, au fil d’une aventure à découvrir à votre rythme.", "genre": "Drame"}, {"series_id": 22, "name": "Sillage", "category_id": 4, "cover": "https://cinema.example.invalid/5.png", "rating": 8.3, "plot": "Des destins se croisent, au fil d’une aventure à découvrir à votre rythme.", "genre": "Drame"}, {"series_id": 23, "name": "Les jours heureux", "category_id": 4, "cover": "https://cinema.example.invalid/6.png", "rating": 8.3, "plot": "Des destins se croisent, au fil d’une aventure à découvrir à votre rythme.", "genre": "Drame"}, {"series_id": 24, "name": "La cité invisible", "category_id": 4, "cover": "https://cinema.example.invalid/7.png", "rating": 8.3, "plot": "Des destins se croisent, au fil d’une aventure à découvrir à votre rythme.", "genre": "Drame"}, {"series_id": 25, "name": "Nos horizons", "category_id": 4, "cover": "https://cinema.example.invalid/0.png", "rating": 8.3, "plot": "Des destins se croisent, au fil d’une aventure à découvrir à votre rythme.", "genre": "Drame"}])JSON");
+        for(int i=0;i<12;++i)
+        {
+            std::string url;iptv::BuildXtreamApiUrl(account,"get_vod_info",&url);url+="&vod_id="+std::to_string(10+i);
+            const auto file=output+"/cinema-detail-"+std::to_string(i)+".json";
+            std::ofstream(file)<<R"({"info":{"plot":"Une aventure au bout du monde, entre découvertes et rencontres inattendues.","genre":"Aventure","rating":"8.1","releasedate":"2025-06-12"}})";
+            host::set_network_response(url,file);
+        }
+        ptv::Library library;
+        library.open(data_dir + "/prosperotv-library.sqlite3");
+        ptv::SavedSource source{3,2,"Mon cinéma","https://provider.example.invalid","viewer","demo",{},ptv::RefreshSchedule::manual};
+        library.save_source(&source);library.select_source(3);
+        host::set_network(true,g_playlist,0);
+    }
     ptv::Model model(data_dir);
     g_model = &model;
     model.open();
@@ -518,7 +542,7 @@ int main(int argc, char **argv)
         appearance.interface_language = std::atoi(value);
     ptv::set_interface_language(static_cast<unsigned>(appearance.interface_language));
     if (const char *theme = std::getenv("TV_THEME"))
-        appearance.theme = std::clamp(std::atoi(theme), 0, 2);
+        appearance.theme = std::clamp(std::atoi(theme), 0, 4);
     appearance.larger_text = std::getenv("TV_LARGER_TEXT") != nullptr;
     appearance.high_contrast = std::getenv("TV_HIGH_CONTRAST") != nullptr;
     ptv::App app(model, fonts, renderer.glass_texture(), appearance, "host build");
@@ -544,6 +568,7 @@ int main(int argc, char **argv)
     std::vector<unsigned char> pixels(static_cast<std::size_t>(width * height * 4));
     stbi_flip_vertically_on_write(1);
     bool ok = true;
+    std::vector<unsigned char> stable_brand;
     // Renders the frame as it was last recorded.
     const auto render_drawn = [&](const std::string &name)
     {
@@ -561,6 +586,21 @@ int main(int argc, char **argv)
         glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         for (std::size_t i = 3; i < pixels.size(); i += 4)
             pixels[i] = 255;
+        if ((std::getenv("APAZ_HOME_REVIEW") || std::getenv("APAZ_DESIGN_REVIEW")) && width == 1920 && height == 1080 && name!="apaz-language-picker")
+        {
+            std::vector<unsigned char> brand;
+            // glReadPixels starts at the bottom; inspect the fixed header brand.
+            for (int y = height - 106; y < height - 44; ++y)
+                for (int x = ptv::interface_rtl()?width-355:87; x < (ptv::interface_rtl()?width-87:355); ++x)
+                    for (int c = 0; c < 4; ++c)
+                        brand.push_back(pixels[(y * width + x) * 4 + c]);
+            if (stable_brand.empty()) stable_brand = brand;
+            else if (stable_brand != brand)
+            {
+                std::fprintf(stderr, "Brand glyphs changed after refresh in %s\n", name.c_str());
+                ok = false;
+            }
+        }
         const std::string path = output + "/" + name + ".png";
         ok = stbi_write_png(path.c_str(), width, height, 4, pixels.data(), width * 4) != 0 && ok;
         std::fprintf(stderr, "wrote %s: %zu shapes, %zu draw calls, GL error 0x%x\n", path.c_str(),
@@ -574,6 +614,80 @@ int main(int argc, char **argv)
 
     constexpr float kDt = 1.0f / 60.0f;
     hui::ui::Feedback feedback;
+    if (std::getenv("APAZ_DESIGN_REVIEW"))
+    {
+        const auto tick = [&](hui::Direction direction=Direction::none,hui::Action action=Action::confirm)
+        {
+            hui::InputFrame input;input.connected=true;input.nav=direction;
+            if(ptv::interface_rtl())input.nav=direction==Direction::left?Direction::right:direction==Direction::right?Direction::left:direction;
+            if(direction==Direction::none)input.pressed=hui::action_bit(action);
+            app.update(input,kDt,feedback);
+            for(int i=0;i<40;++i){app.update({},kDt,feedback);std::this_thread::sleep_for(std::chrono::milliseconds(3));}
+        };
+        for(int i=0;i<500;++i){app.update({},kDt,feedback);std::this_thread::sleep_for(std::chrono::milliseconds(5));}
+        render("apaz-02-accueil");
+        const auto repeat=pixels;render("apaz-02-accueil-repeat");
+        if(repeat!=pixels){std::fprintf(stderr,"Non-deterministic cinema frame\n");ok=false;}
+        tick(Direction::none,Action::west);
+        tick(Direction::down);render("apaz-02-rayons");
+        tick(Direction::down);render("apaz-02-rayons-series");
+        tick(Direction::none,Action::page_next);render("apaz-02-tv");
+        tick(Direction::down);tick(Direction::down);tick(Direction::none,Action::west);render("apaz-02-tv-favori");
+        tick(Direction::none,Action::page_next);render("apaz-02-films");
+        tick(Direction::down);render("apaz-02-films-selection");
+        tick(Direction::none,Action::page_next);render("apaz-02-series");
+        tick(Direction::none,Action::page_next);render("apaz-02-ma-liste");
+        tick(Direction::none,Action::page_next);render("apaz-02-sources");
+        tick(Direction::none,Action::page_next);render("apaz-02-parametres");
+        if(std::getenv("APAZ_LANGUAGE_REVIEW")){tick(Direction::none,Action::north);render("apaz-language-picker");tick(Direction::none,Action::back);}
+
+        if(std::getenv("APAZ_ABOUT_REVIEW"))
+        {
+            for(int i=0;i<6;++i)tick(Direction::down);tick();render("apaz-about");
+            tick(Direction::none,Action::west);render("apaz-licenses");
+            tick(Direction::none,Action::back);tick(Direction::none,Action::back);
+        }
+        tick(Direction::up);tick(Direction::right);tick(Direction::right);tick();render("apaz-02-categories");
+        app.stop_preview();app.release_images();model.close();return ok?0:1;
+    }
+    if (std::getenv("APAZ_HOME_REVIEW"))
+    {
+        // Fast visual review of the same native code that runs on the console.
+        render("apaz-accueil-initial");
+        const auto first_frame = pixels;
+        render("apaz-accueil-initial-repeat");
+        if (pixels != first_frame)
+        {
+            std::fprintf(stderr, "Repeated native frame differs: glyph/upload regression\n");
+            return 1;
+        }
+        for (unsigned i = 0; i < 350; ++i)
+        {
+            app.update({}, kDt, feedback);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        render("apaz-accueil");
+        const auto tick = [&](hui::Direction direction, hui::Action action)
+        {
+            hui::InputFrame input;
+            input.connected = true;
+            input.nav = direction;
+            if (direction == hui::Direction::none)
+                input.pressed = hui::action_bit(action);
+            app.update(input, kDt, feedback);
+            for (unsigned i = 0; i < 25; ++i)
+                app.update({}, kDt, feedback);
+        };
+        tick(hui::Direction::down, hui::Action::confirm);
+        tick(hui::Direction::down, hui::Action::confirm);
+        render("apaz-accueil-tv");
+        tick(hui::Direction::none, hui::Action::page_next);
+        render("apaz-tv");
+        app.stop_preview();
+        app.release_images();
+        model.close();
+        return ok ? 0 : 1;
+    }
     if (std::getenv("TV_GUIDE_TIMING_REVIEW"))
     {
         for (unsigned i = 0; i < 350; ++i)

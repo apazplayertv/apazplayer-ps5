@@ -13,6 +13,8 @@
 #include "tv/guide_sheet.hpp"
 #include "tv/vod_screen.hpp"
 #include "tv/home_screen.hpp"
+#include "tv/categories_screen.hpp"
+#include "tv/browse_hubs.hpp"
 #include "tv/backup.hpp"
 #include "tv/multiview.hpp"
 #include "tv/share_sheet.hpp"
@@ -57,6 +59,7 @@ class App
     void stop_preview()
     {
         shared_.preview.clear();
+        shared_.model.enable_cinema(false);
         multiview_.stop();
         (void)shared_.model.viewing_tick(false);
     }
@@ -153,12 +156,13 @@ class App
     // ---- where the interface is, for tests ----
     int tab() const
     {
-        return tabs_.active();
+        return current_page_;
     }
     std::string settings_row() const
     {
         return form_.row_at(form_.focus()).label;
     }
+    bool language_picker_open() const {return language_open_;}
     bool searching() const
     {
         return search_.is_open();
@@ -198,14 +202,18 @@ class App
         kSources,
         kSettings,
         kAbout,
+        kSeries,
+        kCategories,
         kTabCount,
     };
 
     bool browsing() const
     {
-        return tabs_.active() == kLive || tabs_.active() == kFavorites;
+        return current_page_ == kLive;
     }
+    bool vod_page() const { return current_page_ == kVod || current_page_ == kSeries; }
     void show_tab(int index, bool glide);
+    void nav_changed();
     void tab_changed();
     void refresh(ui::Feedback &feedback);
     void open_failure(ui::Feedback &feedback);
@@ -220,8 +228,11 @@ class App
     void draw_header(ui::Canvas &canvas) const;
     void draw_status(ui::Canvas &canvas) const;
     void draw_settings(ui::Canvas &canvas) const;
+    void handle_settings_home(const InputFrame &,ui::Feedback &);
+    void draw_language_picker(ui::Canvas &) const;
     void draw_pairing(ui::Canvas &canvas) const;
     void draw_about(ui::Canvas &canvas) const;
+    void draw_licenses(ui::Canvas &canvas) const;
     void draw_hints(ui::Canvas &canvas) const;
     void draw_intro(ui::Canvas &canvas) const;
     void step(const InputFrame &input, float dt, ui::Feedback &feedback);
@@ -236,6 +247,9 @@ class App
     SourcesScreen sources_;
     VodScreen vod_;
     HomeScreen home_;
+    CategoriesScreen categories_;
+    LiveHub live_;
+    SourcesHub source_hub_;
     SearchSheet search_;
     LibrarySheet library_sheet_;
     GuideSheet guide_sheet_;
@@ -265,9 +279,15 @@ class App
     bool settings_changed_ = false;
     bool failure_seen_ = false;
     float page_age_ = 10.0f;      // seconds since the tab changed
+    int current_page_ = kHome, shortcut_ = 0;
     bool tabs_focused_ = false;
     bool search_focused_ = false;
     tween::Spring search_focus_;
+    bool legal_open_=false;
+    bool language_open_=false;
+    int language_choice_=0;
+    bool settings_advanced_=false;
+    int settings_focus_=0,settings_theme_focus_=0;
     int form_top_ = -1; // the settings form's first focusable row
     // The backdrop leans toward the colour of the channel in focus.
     ui::SpringColor lean_;

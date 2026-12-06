@@ -29,7 +29,7 @@ int VodScreen::columns() const
 {
     return shared_.model.view.vod_kind < 0                                      ? 2
            : shared_.model.view.vod_kind == static_cast<int>(VodKind::episodes) ? 1
-                                                                                : 5;
+                                                                                : 6;
 }
 int VodScreen::page_size() const
 {
@@ -79,6 +79,20 @@ void VodScreen::enter_letters()
     top_ = view.vod_focus / columns() * columns();
     page_dir_ = 0;
     letters_focused_ = true;
+}
+void VodScreen::enter_kind(VodKind kind)
+{
+    root_kind_=kind;
+    auto &view=shared_.model.view;
+    const bool episodes=kind==VodKind::series && view.vod_kind==int(VodKind::episodes);
+    if(!episodes && view.vod_kind!=int(kind))
+    {
+        view.vod_kind=int(kind);view.vod_category.clear();view.vod_genre.clear();view.vod_year.clear();
+        view.vod_query.clear();view.vod_focus=0;view.vod_series.clear();
+    }
+    view.vod_all=true;
+    toolbar_focused_=view.vod_kind!=int(VodKind::episodes);
+    enter();
 }
 void VodScreen::enter()
 {
@@ -298,8 +312,8 @@ bool VodScreen::back()
     }
     if (!view.vod_query.empty())
         view.vod_query.clear();
-    else if (view.vod_all)
-        view.vod_all = false;
+    else if (view.vod_all && !view.vod_category.empty())
+        view.vod_category.clear();
     else if (!view.vod_category.empty())
         view.vod_category = category_parent(view.vod_category);
     else if (view.vod_kind == static_cast<int>(VodKind::episodes))
@@ -312,8 +326,7 @@ bool VodScreen::back()
     }
     else if (view.vod_kind >= 0)
     {
-        view.vod_kind = -1;
-        shared_.model.vod().stop();
+        return false;
     }
     else
         return false;
@@ -344,6 +357,28 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
         if (!input.is_pressed(Action::confirm))
             return;
         details_open_ = false;
+    }
+    if(columns()>1 && !letters_focused_)
+    {
+        if(toolbar_focused_)
+        {
+            if(input.nav==Direction::left)toolbar_focus_=std::max(0,toolbar_focus_-1);
+            if(input.nav==Direction::right)toolbar_focus_=std::min(2,toolbar_focus_+1);
+            if(input.nav==Direction::down){toolbar_focused_=false;return;}
+            if(input.is_pressed(Action::confirm))
+            {
+                if(toolbar_focus_==0)model.ask_vod_query();
+                else if(toolbar_focus_==1)
+                {
+                    view.vod_all=!view.vod_all;view.vod_category.clear();view.vod_focus=0;sync();
+                    toolbar_focused_=false;
+                }
+                else {filters_open_=true;filter_focus_=0;}
+            }
+            return;
+        }
+        if(input.nav==Direction::up && view.vod_focus<columns())
+        {toolbar_focused_=true;return;}
     }
     if (input.is_pressed(Action::r3) && view.vod_kind >= 0)
     {
@@ -376,7 +411,13 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
         }
         return;
     }
-    if (input.is_pressed(Action::west) && focused() && focused()->kind == Kind::item)
+    if (input.is_pressed(Action::west) && focused() && focused()->kind == Kind::item && view.vod_kind!=int(VodKind::episodes))
+    {
+        const bool ok=model.toggle_vod_favorite(focused()->item);
+        feedback.play(ok?audio::Cue::select:audio::Cue::error);return;
+    }
+    if (((input.is_pressed(Action::touch) && focused() && focused()->kind==Kind::item) ||
+         (input.is_pressed(Action::west) && view.vod_kind==int(VodKind::episodes))) && focused())
     {
         details_open_ = true;
         detail_item_id_ = model.vod().catalog()[focused()->item].id;
@@ -421,14 +462,6 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
         return;
     }
     const auto old = view.vod_focus;
-    if (input.nav == Direction::right && !input.nav_repeat && has_letters() &&
-        (view.vod_focus % columns() == columns() - 1 ||
-         view.vod_focus + 1 == static_cast<int>(rows_.size())))
-    {
-        enter_letters();
-        feedback.play(audio::Cue::focus);
-        return;
-    }
     if (input.nav == Direction::up)
         view.vod_focus -= columns();
     if (input.nav == Direction::down)
@@ -547,7 +580,8 @@ std::vector<std::string> VodScreen::image_urls() const
     };
     if (const auto *row = focused())
         add(*row);
-    for (int i = top_; i < int(rows_.size()) && i < top_ + page_size(); ++i)
+    const int first=shared_.model.view.vod_focus/columns()*columns();
+    for (int i = first; i < int(rows_.size()) && i < first + page_size(); ++i)
         add(rows_[i]);
     return urls;
 }
@@ -568,23 +602,27 @@ void VodScreen::draw(ui::Canvas &canvas) const
                                 : view.vod_kind == 1 ? tr("TV shows")
                                                      : view.vod_series_name;
     const auto &face = title_face(fonts, heading);
-    ui::text(draw, fonts.semibold, tr("YOUR LIBRARY"), kMargin, 163, 17, accent, gfx::Align::left,
+    ui::text(draw, fonts.semibold, tr("VOTRE CATALOGUE"), kMargin, 163, 17, accent, gfx::Align::left,
              3);
     ui::text(draw, face, face.font->fit(readable(face, heading), 46, 1180), kMargin, 219, 46,
              white);
-    std::string location = view.vod_category.empty() ? tr("All categories") : view.vod_category;
-    if (!view.vod_query.empty())
-        location += " · " + view.vod_query;
-    if (!view.vod_genre.empty())
-        location += " · " + view.vod_genre;
-    if (!view.vod_year.empty())
-        location += " · " + view.vod_year;
-    if (view.vod_kind >= 0 && view.vod_sort == 1)
-        location += " · " + std::string(tr("Title A-Z"));
-    const auto &location_face = face_for(fonts, fonts.regular, location);
-    ui::text(draw, location_face,
-             location_face.font->fit(readable(location_face, location), 21, 1160), kMargin, 252, 21,
-             muted);
+    const auto *source=model.saved_source(model.selected_source_id());
+    const std::string source_name=source?source->name:tr("Ajoutez une source pour retrouver votre catalogue.");
+    const auto &source_face=face_for(fonts,fonts.regular,source_name);
+    ui::text(draw,source_face,readable(source_face,source_name),kMargin,259,22,muted);
+    if(view.vod_kind!=int(VodKind::episodes))
+    {
+        const Rect boxes[]={{96,290,762,63},{880,290,524,63},{1426,290,398,63}};
+        const std::string labels[]={view.vod_query.empty()?tr("Rechercher un titre…"):view.vod_query,
+            view.vod_category.empty()?tr("Toutes les catégories"):view.vod_category,
+            std::string(tr(kSorts[std::clamp(view.vod_sort,0,kSortCount-1)]))};
+        for(int i=0;i<3;++i)
+        {
+            draw.bordered_rect(boxes[i],9,tone::panel,toolbar_focused_&&toolbar_focus_==i?2:1,toolbar_focused_&&toolbar_focus_==i?tone::accent:theme.outline);
+            const auto &font=face_for(fonts,fonts.regular,labels[i]);
+            ui::text(draw,font,font.font->fit(readable(font,labels[i]),22,boxes[i].w-40),boxes[i].x+20,boxes[i].y+40,22,muted);
+        }
+    }
     const auto poster = [&](const Row &row, Rect box, bool selected)
     {
         const auto colors = art_colors(row.text);
@@ -650,55 +688,17 @@ void VodScreen::draw(ui::Canvas &canvas) const
     }
     else if (columns() > 1)
     {
-        for (int i = top_; i < int(rows_.size()) && i < top_ + page_size(); ++i)
+        draw.push_clip({kMargin,366,1728,615});
+        const int first=std::max(0,view.vod_focus/columns())*columns();
+        for(int i=first;i<int(rows_.size())&&i<first+page_size();++i)
         {
-            const auto &row = rows_[i];
-            const int slot = i - top_;
-            const float x = kMargin + (slot % columns()) * 232.0f;
-            const float y = 282 + (slot / columns()) * 332.0f;
-            poster(row, {x, y, 208, 260}, i == view.vod_focus && !letters_focused_);
-            const auto &font = face_for(fonts, fonts.semibold, row.text);
-            ui::paragraph(draw, font, readable(font, row.text), x, y + 288, 21, 208, 25,
-                          i == view.vod_focus ? white : muted, 2);
+            const auto &row=rows_[i];const int slot=i-first;
+            const float x=kMargin+(slot%columns())*292.f,y=385+(slot/columns())*448.f;
+            poster(row,{x,y,268,350},i==view.vod_focus&&!toolbar_focused_);
+            const auto &font=face_for(fonts,fonts.semibold,row.text);
+            ui::paragraph(draw,font,readable(font,row.text),x,y+383,22,268,27,white,2);
         }
-        draw.rounded_rect({1320, 282, 504, 610}, 18, panel);
-        if (const auto *row = focused())
-        {
-            const auto &font = face_for(fonts, fonts.semibold, row->text);
-            ui::paragraph(draw, font, readable(font, row->text), 1352, 338, 34, 440, 43, white, 3);
-            std::string metadata, plot;
-            if (shows_a_title(*row))
-            {
-                const auto item = model.vod().catalog()[row->item];
-                const auto &details = model.vod().details(item.id);
-                metadata = details.year;
-                if (!details.rating.empty())
-                    metadata += std::string(metadata.empty() ? "" : " · ") + tr("Rating") + " " +
-                                details.rating;
-                if (!details.genre.empty())
-                    metadata += (metadata.empty() ? "" : " · ") + details.genre;
-                plot = details.plot;
-                if (plot.empty())
-                    plot = item.group_title;
-            }
-            else
-            {
-                metadata = tr("Collection");
-                plot = tr("Open this collection to explore its titles.");
-            }
-            const auto &meta = face_for(fonts, fonts.regular, metadata);
-            ui::paragraph(draw, meta, readable(meta, metadata), 1352, 497, 21, 440, 30, accent, 2);
-            const auto &body = face_for(fonts, fonts.regular, plot);
-            ui::paragraph(draw, body, readable(body, plot), 1352, 584, 24, 440, 35, muted, 6);
-            ui::text(draw, fonts.semibold,
-                     row->kind == Kind::item && view.vod_kind == 0 ? tr("Watch movie") : tr("Open"),
-                     1352, 848, 24, white);
-        }
-        ui::text(draw, fonts.mono,
-                 rows_.empty()
-                     ? "0 / 0"
-                     : group_digits(view.vod_focus + 1) + " / " + group_digits(rows_.size()),
-                 1232, 951, 19, muted, gfx::Align::right);
+        draw.pop_clip();
     }
     else
     {
@@ -722,10 +722,9 @@ void VodScreen::draw(ui::Canvas &canvas) const
                                                                : tr("No matching titles"),
                  kMargin, 370, 30, muted);
     const auto status = model.vod().status();
-    ui::text(draw, fonts.regular, fonts.regular.font->fit(status, 19, 1050), kMargin, 951, 19,
+    if(rows_.empty())ui::text(draw, fonts.regular, fonts.regular.font->fit(status, 19, 1050), kMargin, 951, 19,
              muted);
-    if (has_letters())
-        draw_letters(canvas);
+
     if (details_open_)
         draw_details(canvas);
     if (filters_open_)

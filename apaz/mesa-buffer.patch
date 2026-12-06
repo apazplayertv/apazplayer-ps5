@@ -1,0 +1,34 @@
+--- a/src/gfx/gl_batch.cpp
++++ b/src/gfx/gl_batch.cpp
+@@ -351,7 +351,12 @@
+     {
+         font_textures_[font_count_] = texture;
+         ++font_count_;
++#ifdef APAZ_PS5_NATIVE
+         return kFontHandleBase | font_count_;
++#else
++        // Host preview: bind each atlas per run rather than through a sampler array.
++        return texture;
++#endif
+     }
+     return texture;
+ }
+@@ -385,11 +390,18 @@
+     {
+         glBindBuffer(GL_ARRAY_BUFFER, buffer_);
+         capacity_ = std::max(capacity_, instances.size());
++#ifdef APAZ_PS5_NATIVE
+         glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(capacity_ * sizeof(Instance)),
+                      nullptr, GL_STREAM_DRAW);
+         glBufferSubData(GL_ARRAY_BUFFER, 0,
+                         static_cast<GLsizeiptr>(instances.size() * sizeof(Instance)),
+                         instances.data());
++#else
++        // Mesa/llvmpipe can lose glyphs with the two-step orphan/subdata path.
++        // Supply complete instance storage on the host; keep the console path intact.
++        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(instances.size() * sizeof(Instance)),
++                     instances.data(), GL_STREAM_DRAW);
++#endif
+     }
+     if (!mesh.empty())
+     {

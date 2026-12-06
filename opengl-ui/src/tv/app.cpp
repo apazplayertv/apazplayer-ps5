@@ -104,7 +104,17 @@ std::vector<std::string> clock_choices(bool off)
 }
 
 constexpr const char *kTabNames[] = {"Home",    "Live TV",  "On demand", "Favorites",
-                                     "Sources", "Settings", "About"};
+                                     "Sources", "Settings", "About", "Series", "Categories"};
+constexpr int kNavigation[] = {0,1,2,7,3,4,5};
+constexpr int kQuickLanguages[]={0,3,1,2,6,8};
+const char *language_name(int choice)
+{
+    switch(choice){case 1:return "English";case 2:return "Español";case 3:return "Français";
+        case 4:return "Deutsch";case 5:return "Italiano";case 6:return "Português";
+        case 7:return "Nederlands";case 8:return "العربية";case 9:return "עברית";
+        default:return tr("System language");}
+}
+
 constexpr const char *kActionNames[] = {"Up",       "Down",     "Left", "Right", "Cross", "Circle",
                                         "Triangle", "Square",   "L1",   "R1",    "L2",    "R2",
                                         "Options",  "Touchpad", "L3",   "R3"};
@@ -151,7 +161,7 @@ const char *source_label(iptv::SourceKind source)
 App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
          const Settings &settings, std::string version)
     : shared_(model, fonts, settings), multiview_(shared_), browse_(shared_), sources_(shared_),
-      vod_(shared_), home_(shared_), search_(shared_), library_sheet_(shared_),
+      vod_(shared_), home_(shared_), categories_(shared_), live_(shared_), source_hub_(shared_), search_(shared_), library_sheet_(shared_),
       guide_sheet_(shared_), share_sheet_(shared_), update_(shared_), glass_texture_(glass_texture),
       version_(std::move(version))
 {
@@ -180,23 +190,25 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     announcements_.set_bounds({kMargin, 34.0f, kWidth - 2.0f * kMargin, 600.0f});
 
     tabs_.style.theme = theme;
-    tabs_.style.kind = ui::TabKind::underline;
-    tabs_.style.text_size = 26.0f;
-    tabs_.style.padding = 10.0f;
-    tabs_.style.gap = 14.0f;
+    tabs_.style.theme.secondary = Color::rgb(0x12171e, .011f);
+    tabs_.style.theme.outline = kClear;
+    tabs_.style.theme.light = kClear;
+    tabs_.style.kind = ui::TabKind::boxed;
+    tabs_.style.text_size = 23.0f;
+    tabs_.style.padding = 15.0f;
+    tabs_.style.gap = 8.0f;
     tabs_.style.track = false;
     tabs_.style.focus_ring = true;
     tabs_.style.on_page = true;
-    tabs_.set_tabs({{tr("Home")},
-                    {tr("Live TV")},
-                    {tr("On demand")},
-                    {tr("Favorites")},
-                    {tr("Sources")},
-                    {tr("Settings")},
-                    {tr("About")}});
-    tabs_.set_bounds({514.0f, kHeaderY - 28.0f, 1300.0f, 56.0f});
+    tabs_.set_tabs({{tr("Accueil")},{tr("TV en direct")},{tr("Films")},{tr("Séries")},{tr("Ma liste")},{tr("Sources")},{tr("Paramètres")}});
+    tabs_.style.text_size = 22;
+    tabs_.style.padding = 14;
+    tabs_.set_bounds({390, kHeaderY - 28, 1220, 56});
     tabs_.set_focused(false);
-    tabs_.set_active(std::clamp(model.view.tab, 0, kTabCount - 1), true);
+    current_page_ = std::clamp(model.view.tab, 0, kTabCount-1);
+    int selected=0;
+    for(int i=0;i<7;++i)if(kNavigation[i]==current_page_)selected=i;
+    tabs_.set_active(selected,true);
 
     form_.style.theme = theme;
     form_.style.on_page = false;
@@ -290,8 +302,7 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
                      "Português", "Nederlands", "العربية", "עברית"},
                     settings.interface_language)
         .description = tr("Restart to apply language");
-    form_.add_choice(kRowTheme, tr("Theme"), {tr("Dusk"), tr("Ocean"), tr("Forest")},
-                     settings.theme);
+    form_.add_choice(kRowTheme, tr("Theme"), {tr("Océan"), tr("Violet"), tr("Forêt"), tr("Coucher de soleil"), tr("Rose")}, settings.theme);
     form_.add_toggle(kRowLargeText, tr("Larger text"), settings.larger_text).description =
         tr("25% larger text. Takes effect the next time the menu opens.");
     form_.add_toggle(kRowContrast, tr("High contrast"), settings.high_contrast);
@@ -494,37 +505,50 @@ void App::draw_pairing(ui::Canvas &canvas) const
 
 void App::show_tab(int index, bool glide)
 {
-    if (index == tabs_.active())
-        return;
-    tabs_.set_active(index, !glide);
+    if(index==current_page_)return;
+    current_page_=index;
+    for(int i=0;i<7;++i)if(kNavigation[i]==index)tabs_.set_active(i,!glide);
+    tab_changed();
+}
+void App::nav_changed()
+{
+    current_page_=kNavigation[std::clamp(tabs_.active(),0,6)];
     tab_changed();
 }
 
 void App::tab_changed()
 {
-    if (tabs_.active() != kVod)
+    if (!vod_page())
         shared_.model.set_vod_overview(false);
-    shared_.model.view.tab = tabs_.active();
-    diag::event("tab %s", kTabNames[std::clamp(tabs_.active(), 0, kTabCount - 1)]);
+    shared_.model.view.tab = current_page_;
+    diag::event("tab %s", kTabNames[std::clamp(current_page_, 0, kTabCount - 1)]);
     page_age_ = 0.0f;
-    switch (tabs_.active())
+    switch (current_page_)
     {
     case kHome:
-        home_.update();
+        home_.enter(false);
         break;
     case kLive:
-        browse_.show(false);
+        live_.enter();
         break;
     case kFavorites:
-        browse_.show(true);
+        home_.enter(true);
         break;
     case kSources:
         sources_.enter();
         break;
     case kVod:
-        vod_.enter();
+    case kSeries:
+        vod_.enter_kind(current_page_ == kSeries ? VodKind::series : VodKind::movies);
+        break;
+    case kAbout:
+        legal_open_=false;
+        break;
+    case kCategories:
+        categories_.update();
         break;
     case kSettings:
+        settings_advanced_=false;settings_focus_=0;settings_theme_focus_=shared_.settings.theme;
         form_.enter();
         break;
     default:
@@ -534,19 +558,23 @@ void App::tab_changed()
 
 bool App::screen_at_top() const
 {
-    switch (tabs_.active())
+    switch (current_page_)
     {
     case kHome:
         return home_.at_top();
     case kLive:
+        return live_.at_top();
     case kFavorites:
-        return browse_.at_top();
+        return home_.saved_at_top();
     case kVod:
+    case kSeries:
         return vod_.at_top();
     case kSources:
-        return sources_.at_top();
+        return source_hub_.at_top();
+    case kCategories:
+        return categories_.at_top();
     case kSettings:
-        return form_.focus() <= form_top_;
+        return settings_advanced_ ? form_.focus() <= form_top_ : settings_focus_==0;
     default:
         return true;
     }
@@ -572,8 +600,13 @@ void App::handle_tabs(const InputFrame &input, ui::Feedback &feedback)
     if (search_focused_)
     {
         if (input.is_pressed(Action::confirm))
-            open_search(feedback);
-        else if (input.nav == Direction::right)
+        {
+            if(shortcut_==0)open_search(feedback);
+            else {focus_tabs(false,feedback);show_tab(kCategories,true);}
+        }
+        else if (input.nav == Direction::left && shortcut_==1) shortcut_=0;
+        else if (input.nav == Direction::right && shortcut_==0) shortcut_=1;
+        else if (input.nav == Direction::left)
         {
             search_focused_ = false;
             tabs_.set_focused(true);
@@ -581,15 +614,16 @@ void App::handle_tabs(const InputFrame &input, ui::Feedback &feedback)
         }
         else if (input.nav == Direction::down || input.is_pressed(Action::back))
             focus_tabs(false, feedback);
-        else if (input.nav == Direction::left && !input.nav_repeat)
+        else if (input.nav == Direction::right && !input.nav_repeat)
             feedback.play(audio::Cue::error, 1.0f, 0.0f, 0.6f);
         return;
     }
-    if (input.nav == Direction::left && tabs_.active() == kHome)
+    if (input.nav == Direction::right && current_page_ == kSettings)
     {
         if (!input.nav_repeat)
         {
             search_focused_ = true;
+            shortcut_ = 0;
             tabs_.set_focused(false);
             feedback.play(audio::Cue::focus);
         }
@@ -599,7 +633,7 @@ void App::handle_tabs(const InputFrame &input, ui::Feedback &feedback)
     {
         shared_.model.cancel_home_play();
         if (tabs_.handle(input, feedback) == ui::Event::changed)
-            tab_changed();
+            nav_changed();
         return;
     }
     if (input.nav == Direction::down || input.is_pressed(Action::confirm) ||
@@ -609,7 +643,7 @@ void App::handle_tabs(const InputFrame &input, ui::Feedback &feedback)
 
 void App::refresh(ui::Feedback &feedback)
 {
-    if (tabs_.active() == kVod)
+    if (vod_page())
     {
         vod_.refresh();
         feedback.play(audio::Cue::select);
@@ -696,7 +730,22 @@ void App::apply_settings()
 void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
 {
     Model &model = shared_.model;
-    if (tabs_.active() == kSources &&
+    if(current_page_==kAbout && input.is_pressed(Action::back) && legal_open_){legal_open_=false;return;}
+    if(current_page_==kAbout && (input.is_pressed(Action::confirm)||input.is_pressed(Action::west))){legal_open_=!legal_open_;return;}
+    if(language_open_)
+    {
+        if(input.is_pressed(Action::back)){language_open_=false;return;}
+        if(input.nav==Direction::up)language_choice_=std::max(0,language_choice_-1);
+        if(input.nav==Direction::down)language_choice_=std::min(5,language_choice_+1);
+        if(input.is_pressed(Action::confirm))
+        {
+            form_.set_choice(kRowLanguage,kQuickLanguages[language_choice_]);apply_settings();
+            language_open_=false;feedback.play(audio::Cue::select);
+            shared_.toasts.push(ui::StatusKind::info,tr("Langue enregistrée. Relancez ApazPlayer pour l’appliquer."));
+        }
+        return;
+    }
+    if (current_page_ == kSources &&
         (sources_.choosing_user_agent() || sources_.choosing_timing()))
     {
         sources_.handle(input, feedback);
@@ -714,24 +763,15 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
             multiview_.stop();
             return;
         }
-        const auto channel = browse_.focused();
+        const auto channel = live_.selected_id();
         model.block_source_check(true);
         shared_.preview.clear();
-        multiview_.open(channel ? std::string(channel->id) : std::string());
+        multiview_.open(channel);
         return;
     }
     if (browsing() && !multiview_.choosing() && input.is_pressed(Action::r3))
     {
-        const auto channel = browse_.focused();
-        guide_sheet_.open(channel ? channel->id : std::string_view(), feedback);
-        return;
-    }
-    if (browsing() && input.is_pressed(Action::touch))
-    {
-        const auto channel = browse_.focused();
-        library_sheet_.open(tabs_.active() == kFavorites,
-                            channel ? std::string(channel->id) : std::string(), feedback,
-                            !multiview_.choosing());
+        library_sheet_.open(false,live_.selected_id(),feedback,true);
         return;
     }
     const int turn = input.is_pressed(Action::page_next)   ? 1
@@ -741,12 +781,12 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
     {
         if (multiview_.choosing())
         {
-            show_tab(tabs_.active() == kLive ? kFavorites : kLive, true);
+            show_tab(kLive, true);
             return;
         }
         model.cancel_home_play();
         if (tabs_.step(turn, input, feedback) == ui::Event::changed)
-            tab_changed();
+            nav_changed();
         return;
     }
     if (input.is_pressed(Action::menu))
@@ -786,14 +826,24 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
             feedback.play(audio::Cue::back);
             shared_.toasts.push(ui::StatusKind::info, tr("Search cleared"));
         }
-        else if (browsing() && browse_.back(feedback))
+        else if (browsing() && live_.back())
         {
         }
-        else if (tabs_.active() == kVod && vod_.back())
+        else if(current_page_==kSettings && settings_advanced_)
+            settings_advanced_=false;
+        else if(current_page_==kAbout)
+            show_tab(kSettings,true);
+        else if (current_page_==kSources && source_hub_.back())
+            return;
+        else if ((current_page_==kHome||current_page_==kFavorites) && home_.back())
+            return;
+        else if (vod_page() && vod_.back())
         {
             feedback.play(audio::Cue::back);
         }
-        else if (tabs_.active() != kLive)
+        else if (current_page_ == kCategories)
+            show_tab(kHome,true);
+        else if (current_page_ != kLive)
         {
             feedback.play(audio::Cue::back);
             show_tab(kLive, true);
@@ -803,43 +853,43 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
         return;
     }
 
-    switch (tabs_.active())
+    switch (current_page_)
     {
     case kLive:
-    case kFavorites:
-        browse_.set_selection_mode(multiview_.choosing());
-        switch (browse_.handle(input, feedback))
-        {
-        case BrowseScreen::Result::selected:
-        {
-            const auto channel = browse_.focused();
-            if (!channel || !multiview_.choose(std::string(channel->id)))
-                shared_.toasts.push(ui::StatusKind::warning, tr("Channel unavailable or locked"));
-            break;
-        }
-        case BrowseScreen::Result::search:
-            search_.open(feedback);
-            break;
-        case BrowseScreen::Result::go_live:
-            show_tab(kLive, true);
-            break;
-        case BrowseScreen::Result::sources:
-            show_tab(kSources, true);
-            break;
-        default:
-            break;
-        }
+    {
+        live_.selecting(multiview_.choosing());live_.handle(input,feedback);
+        if(live_.take_sources())show_tab(kSources,true);
+        if(live_.take_guide())guide_sheet_.open(live_.selected_id(),feedback);
+        const auto selected=live_.take_selection();
+        if(!selected.empty())multiview_.choose(selected);
         break;
+    }
     case kHome:
         if (input.is_pressed(Action::north))
             search_.open(feedback);
         else
             home_.handle(input, feedback);
+        if (home_.take_sources_requested())
+            show_tab(kSources, true);
+        if (home_.take_library_requested())
+            show_tab(home_.requested_library_kind()==1 ? kSeries : kVod, true);
         break;
+    case kFavorites:
+        home_.handle_saved(input,feedback);
+        if(home_.take_library_requested())show_tab(home_.requested_library_kind()==1?kSeries:kVod,true);
+        break;
+    case kCategories:
+    {
+        categories_.handle(input,feedback);
+        const int route=categories_.take_route();
+        if(route>=0)show_tab(route==2?kLive:route==1?kSeries:kVod,true);
+        break;
+    }
     case kSources:
-        sources_.handle(input, feedback);
+        source_hub_.handle(input, feedback);
         break;
     case kVod:
+    case kSeries:
         if (input.is_pressed(Action::north))
             search_.open(feedback);
         else
@@ -847,6 +897,7 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
         break;
     case kSettings:
     {
+        if(!settings_advanced_){handle_settings_home(input,feedback);break;}
         const ui::Event event = form_.handle(input, feedback);
         if (event == ui::Event::changed && form_.changed_id() == kRowAudioOutput &&
             !shared_.model.require_parent())
@@ -906,14 +957,14 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
 
 void App::follow_channel(float dt)
 {
-    const std::optional<iptv::ChannelView> channel = browsing() ? browse_.focused() : std::nullopt;
-    if (channel)
+    const auto channel = browsing() ? live_.selected_id() : std::string();
+    if (!channel.empty())
     {
-        const ArtColors colors = art_colors(channel->id);
+        const ArtColors colors = art_colors(channel);
         lean_.target(colors.accent);
         lean_dark_.target(colors.top);
     }
-    lean_amount_.target = channel ? 0.15f : 0.0f;
+    lean_amount_.target = !channel.empty() ? 0.15f : 0.0f;
     lean_.update(dt, 3.5f);
     lean_dark_.update(dt, 3.5f);
     lean_amount_.update(dt, 3.5f);
@@ -923,13 +974,13 @@ void App::follow_channel(float dt)
 
 void App::play_intro()
 {
-    intro_ = shared_.settings.reduced_motion ? -1.0f : 0.0f;
+    intro_ = -1.0f; // The desktop cinema home is the launch screen.
 }
 
 bool App::accepts_remote_search() const
 {
     return !shared_.model.pin_prompt() && !storage_busy_ && !storage_open() &&
-           (browsing() || tabs_.active() == kHome) && !update_.is_open() && !failure_.is_open() &&
+           (browsing() || current_page_ == kHome) && !update_.is_open() && !failure_.is_open() &&
            !library_sheet_.is_open() && !guide_sheet_.is_open();
 }
 
@@ -941,7 +992,7 @@ bool App::remote_search(const char *query)
     sleeping_ = false;
     iptv_ime_cancel();
     shared_.model.set_query(query);
-    if (tabs_.active() == kHome)
+    if (current_page_ == kHome)
         show_tab(kLive, true);
     search_.dismiss();
     intro_ = -1.0f;
@@ -1019,7 +1070,7 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
                     input.nav != Direction::none && direction < std::size(kDirectionNames)
                         ? kDirectionNames[direction]
                         : "",
-                    kTabNames[std::clamp(tabs_.active(), 0, kTabCount - 1)],
+                    kTabNames[std::clamp(current_page_, 0, kTabCount - 1)],
                     search_.is_open() ? " (search open)" : "",
                     failure_.is_open() ? " (failure dialog)" : "",
                     update_.stage() != UpdateSheet::Stage::closed ? " (update dialog)" : "",
@@ -1154,7 +1205,7 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
         {
             search_.dismiss();
             if (navigation->kind == Model::SearchResult::Kind::show)
-                show_tab(kVod, true);
+                show_tab(kSeries, true);
             else
             {
                 model.clear_filters();
@@ -1227,11 +1278,9 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
     tabs_.update(dt);
     search_focus_.target = search_focused_ ? 1.0f : 0.0f;
     search_focus_.update(dt, 18.0f);
-    browse_.update(dt);
-    const bool preview_allowed =
-        !sleeping_ && !multiview_.active() && browsing() && shared_.settings.live_preview &&
-        intro_ < 0 && !update_.is_open() && !failure_.is_open() && !search_.is_open() &&
-        !library_sheet_.is_open() && !guide_sheet_.is_open() && !pairing_open_ && !storage_open();
+    live_.update();
+    // Catalogue browsing does not consume a provider playback connection.
+    const bool preview_allowed = false;
     model.block_source_check(preview_allowed || multiview_.active() || share_sheet_.is_open());
     const auto focused = preview_allowed ? browse_.focused() : std::nullopt;
     auto preview_request = focused ? model.preview_request(focused->id) : std::nullopt;
@@ -1242,14 +1291,15 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
     }
     shared_.preview.update(std::move(preview_request), dt);
     multiview_.update(dt);
-    if (tabs_.active() == kVod)
+    if (vod_page())
         vod_.update();
-    if (tabs_.active() == kHome)
+    if (current_page_ == kHome || current_page_ == kFavorites)
         home_.update();
-    shared_.images.update(browsing()                ? browse_.image_urls()
-                          : tabs_.active() == kVod  ? vod_.image_urls()
-                          : tabs_.active() == kHome ? home_.image_urls()
+    shared_.images.update(browsing()                ? live_.image_urls()
+                          : vod_page()  ? vod_.image_urls()
+                          : (current_page_ == kHome || current_page_ == kFavorites) ? home_.image_urls()
                                                     : std::vector<std::string>{});
+    if(current_page_==kCategories)categories_.update();
     sources_.update(dt);
     search_.update(dt);
     library_sheet_.update(dt);
@@ -1268,89 +1318,130 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
 
 void App::draw_status(ui::Canvas &canvas) const
 {
-    gfx::DrawList &list = canvas.list;
-    const ui::Fonts &fonts = canvas.fonts;
-    const ui::Theme &theme = shared_.theme;
-    const Model &model = shared_.model;
-
-    std::string text;
-    Color dot = tone::good;
-    switch (model.level())
-    {
-    case Level::busy:
-        text = model.has_catalog() ? tr("Updating") : tr("Downloading");
-        // A large list takes a while: say how far it is, in thousands.
-        if (const unsigned so_far = model.refresh_progress() / 1000u * 1000u; so_far != 0)
-            text += "  " + group_digits(so_far);
-        dot = tone::wait;
-        break;
-    case Level::warning:
-        text = model.status();
-        dot = tone::wait;
-        break;
-    case Level::error:
-        text = model.status();
-        dot = tone::bad;
-        break;
-    case Level::ready:
-    {
-        // Everything the source holds: its channels, films and shows together.
-        const auto &counts = model.counts();
-        text =
-            group_digits(counts.channels + counts.movies.value_or(0) + counts.shows.value_or(0)) +
-            tr(" titles");
-        break;
-    }
-    }
-    const bool busy = model.refreshing();
-    const bool reduced = shared_.settings.reduced_motion;
-    const float width = fonts.semibold.measure(text, 19.0f) + 54.0f;
-    const Rect chip{kWidth - kMargin - width, (kHeaderY + 60.0f) - 20.0f, width, 40.0f};
-    list.rounded_rect(chip, 20.0f, kWhite.with_alpha(0.09f));
-    list.bordered_rect(chip, 20.0f, kClear, 1.5f, kWhite.with_alpha(0.16f));
-    if (busy)
-    {
-        // An arc turns where the dot would be.
-        list.ring(chip.x + 21.0f, (kHeaderY + 60.0f), 9.0f, 3.0f, kWhite.with_alpha(0.14f));
-        list.arc(chip.x + 21.0f, (kHeaderY + 60.0f), 9.0f, 3.0f,
-                 reduced ? 0.0f : shared_.clock * 4.6f, 2.2f, tone::wait);
-    }
-    else
-    {
-        list.glow({chip.x + 16.0f, (kHeaderY + 60.0f) - 5.0f, 10.0f, 10.0f}, 5.0f, 8.0f,
-                  dot.with_alpha(0.5f));
-        list.circle(chip.x + 21.0f, (kHeaderY + 60.0f), 5.0f, dot);
-    }
-    ui::text(list, fonts.semibold, text, chip.x + 36.0f, baseline_for((kHeaderY + 60.0f), 19.0f),
-             19.0f, theme.text);
+    ui::text(canvas.list,canvas.fonts.mono,programme_time(platform::unix_time()),1615,kHeaderY+7,19,shared_.theme.text_muted,gfx::Align::right);
 }
 
 void App::draw_header(ui::Canvas &canvas) const
 {
     gfx::DrawList &list = canvas.list;
     const ui::Fonts &fonts = canvas.fonts;
-    draw_mark(list, kMargin + 22.0f, kHeaderY, 42.0f);
-    ui::text(list, fonts.display, "ProsperoTV", kMargin + 58.0f, baseline_for(kHeaderY, 30.0f),
+    list.rounded_rect({48, 26, 1824, 100}, 18, Color::rgb(0x12171e));
+    draw_mark(list, kMargin + 22.0f, kHeaderY, 48.0f);
+    ui::text(list, fonts.display, "apazplayer", kMargin + 58.0f, baseline_for(kHeaderY, 30.0f),
              shared_.settings.larger_text ? 24.0f : 30.0f, shared_.theme.text);
 
     tabs_.draw(canvas);
-    const ui::GlyphStyle glyphs = ui::GlyphStyle::dark();
-    const Rect first = tabs_.tab_rect(fonts, 0);
-    const Rect last = tabs_.tab_rect(fonts, kTabCount - 1);
-    const Rect lens{first.x - 62.0f, kHeaderY - 22.0f, 44.0f, 44.0f};
+    const Rect lens{1690.0f, kHeaderY - 22.0f, 44.0f, 44.0f};
     ui::Painter paint(list, fonts, shared_.theme, canvas.glass);
-    paint.focus_ring(lens, lens.h * 0.5f, search_focus_.value);
+    paint.focus_ring(shortcut_==0?lens:Rect{1770,kHeaderY-22,44,44},22,search_focus_.value);
     const gfx::Color ink = search_focused_ ? shared_.theme.text : shared_.theme.text_muted;
     list.ring(lens.cx() - 3.0f, lens.cy() - 3.0f, 9.0f, 2.5f, ink);
     list.line(lens.cx() + 4.0f, lens.cy() + 4.0f, lens.cx() + 11.0f, lens.cy() + 11.0f, 3.0f, ink);
-    const float l1 = ui::button_width(ui::Button::l1, 34.0f);
-    ui::draw_button(list, fonts, glyphs, ui::Button::l1, lens.x - l1 - 16.0f, kHeaderY, 34.0f);
-    ui::draw_button(list, fonts, glyphs, ui::Button::r1, last.x + last.w + 20.0f, kHeaderY, 34.0f);
+
+    for(int y=0;y<3;++y)for(int x=0;x<3;++x)
+        list.circle(1782+x*11.f,kHeaderY-11+y*11.f,2,shared_.theme.text);
     draw_status(canvas);
+}
+
+void App::handle_settings_home(const InputFrame &input,ui::Feedback &feedback)
+{
+    if(input.nav==Direction::up)settings_focus_=std::max(0,settings_focus_-1);
+    if(input.nav==Direction::down)settings_focus_=std::min(7,settings_focus_+1);
+    if(settings_focus_==0&&(input.nav==Direction::left||input.nav==Direction::right))
+    {
+        const int order[]={0,1,3,2,4};int at=0;
+        for(int i=0;i<5;++i)if(order[i]==settings_theme_focus_)at=i;
+        at=std::clamp(at+(input.nav==Direction::left?-1:1),0,4);settings_theme_focus_=order[at];
+    }
+    if((input.is_pressed(Action::confirm)&&settings_focus_==7)||input.is_pressed(Action::north))
+    {
+        language_choice_=0;for(int i=0;i<6;++i)if(kQuickLanguages[i]==shared_.settings.interface_language)language_choice_=i;
+        language_open_=true;return;
+    }
+    if(!input.is_pressed(Action::confirm))return;
+    if(settings_focus_==0)form_.set_choice(kRowTheme,settings_theme_focus_);
+    if(settings_focus_==1)form_.set_toggle(kRowMotion,!shared_.settings.reduced_motion);
+    if(settings_focus_==2)form_.set_toggle(kRowSounds,!shared_.settings.sounds);
+    if(settings_focus_==3)form_.set_toggle(kRowLargeText,!shared_.settings.larger_text);
+    if(settings_focus_==4){show_tab(kSources,true);return;}
+    if(settings_focus_==5){settings_advanced_=true;form_.enter();return;}
+    if(settings_focus_==6){show_tab(kAbout,true);return;}
+    apply_settings();feedback.play(audio::Cue::select);
+}
+
+void App::draw_language_picker(ui::Canvas &canvas) const
+{
+    if(!language_open_)return;
+    auto &draw=canvas.list;const auto &fonts=canvas.fonts;const auto &theme=shared_.theme;
+    draw.rounded_rect({0,0,1920,1080},0,tone::night.with_alpha(.91f));
+    draw.bordered_rect({490,164,940,764},20,tone::panel,1,theme.outline);
+    ui::text(draw,fonts.semibold,tr("Choisir la langue"),530,224,36,theme.text);
+    ui::text(draw,fonts.regular,tr("Au prochain démarrage"),530,265,21,theme.text_muted);
+    for(int i=0;i<6;++i)
+    {
+        const Rect row{520,291+i*87.f,880,73};
+        if(i==language_choice_)draw.bordered_rect(row,10,tone::accent.with_alpha(.16f),2,tone::accent);
+        const std::string name=language_name(kQuickLanguages[i]);const auto &face=face_for(fonts,fonts.semibold,name);
+        ui::text(draw,face,readable(face,name),550,row.y+46,27,theme.text);
+        if(shared_.settings.interface_language==kQuickLanguages[i])ui::text(draw,fonts.semibold,"✓",1347,row.y+46,26,tone::accent);
+    }
+    ui::text(draw,fonts.regular,tr("Croix · Enregistrer     Rond · Annuler"),530,890,21,theme.text_muted);
 }
 
 void App::draw_settings(ui::Canvas &canvas) const
 {
+    if(!settings_advanced_)
+    {
+        auto &draw=canvas.list;const auto &fonts=canvas.fonts;const auto &theme=shared_.theme;
+        ui::text(draw,fonts.semibold,tr("Personnalisez ApazPlayer"),kMargin,214,47,theme.text);
+        ui::text(draw,fonts.regular,tr("Choisissez une ambiance. Vos préférences sont mémorisées sur cette console."),kMargin,259,22,theme.text_muted);
+        const Rect appearance{96,305,1090,284},space{1210,305,614,284},comfort{96,615,1090,320},more{1210,615,614,320};
+        for(const auto &box:{appearance,space,comfort,more})draw.bordered_rect(box,15,tone::panel,1,theme.outline);
+        ui::text(draw,fonts.semibold,tr("Couleur du thème"),126,352,28,theme.text);
+        ui::text(draw,fonts.regular,tr("Une couleur pour vos envies du moment."),126,390,20,theme.text_muted);
+        const int order[]={0,1,3,2,4};const char *names[]={tr("Océan"),tr("Violet"),tr("Soleil"),tr("Forêt"),tr("Rose")};
+        for(int i=0;i<5;++i)
+        {
+            const int id=order[i];const Rect box{126+i*204.f,423,184,126};
+            const bool focused=settings_focus_==0&&settings_theme_focus_==id;
+            draw.bordered_rect(box,11,tone::night,focused?3:1,focused?tone::accent:theme.outline);
+            draw.rounded_rect({box.x+19,box.y+16,146,44},8,cinema_accent(id));
+            auto &instances=const_cast<std::vector<gfx::Instance>&>(draw.instances());instances.back().extra[3]=4096;
+            ui::text(draw,fonts.semibold,names[i],box.x+19,box.y+95,22,theme.text);
+            if(shared_.settings.theme==id)ui::text(draw,fonts.semibold,"✓",box.x+145,box.y+96,23,theme.text);
+        }
+        ui::text(draw,fonts.semibold,tr("Votre espace"),1240,352,28,theme.text);
+        const auto *source=shared_.model.saved_source(shared_.model.selected_source_id());
+        const std::string name=source&&shared_.model.is_set_up(shared_.model.active_source())?source->name:tr("Aucune source");
+        const auto &face=face_for(fonts,fonts.semibold,name);
+        ui::text(draw,face,face.font->fit(readable(face,name),25,544),1240,409,25,tone::accent);
+        ui::text(draw,fonts.regular,group_digits(shared_.model.counts().channels)+tr(" chaînes"),1240,453,22,theme.text_muted);
+        ui::text(draw,fonts.regular,tr("Favoris et historique conservés sur cette PS5."),1240,497,20,theme.text_muted);
+        const Rect source_button{1240,518,554,46};draw.rounded_rect(source_button,9,settings_focus_==4?tone::accent:tone::panel_lit);
+        ui::text(draw,fonts.semibold,tr("Gérer mes sources"),1261,548,21,settings_focus_==4?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,tr("Votre confort"),126,664,28,theme.text);
+        const char *labels[]={tr("Réduire les animations"),tr("Sons de l’interface"),tr("Agrandir les textes")};
+        const bool values[]={shared_.settings.reduced_motion,shared_.settings.sounds,shared_.settings.larger_text};
+        for(int i=0;i<3;++i)
+        {
+            const Rect box{120,690+i*74.f,1042,64};
+            if(settings_focus_==i+1)draw.bordered_rect(box,9,kClear,2,tone::accent);
+            ui::text(draw,fonts.regular,labels[i],140,box.y+42,23,theme.text);
+            ui::text(draw,fonts.semibold,values[i]?tr("Activé"):tr("Désactivé"),1137,box.y+42,22,values[i]?tone::accent:theme.text_muted,gfx::Align::right);
+        }
+        ui::text(draw,fonts.semibold,tr("Lecture et application"),1240,664,28,theme.text);
+        const Rect advanced{1240,699,554,54},about{1240,767,554,54},language{1240,835,554,54};
+        draw.rounded_rect(advanced,9,settings_focus_==5?tone::accent:tone::panel_lit);
+        draw.rounded_rect(about,9,settings_focus_==6?tone::accent:tone::panel_lit);
+        ui::text(draw,fonts.semibold,tr("Paramètres avancés du lecteur"),1261,734,21,settings_focus_==5?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,tr("À propos d’ApazPlayer"),1261,802,22,settings_focus_==6?tone::ink:theme.text);
+        draw.bordered_rect(language,9,settings_focus_==7?tone::accent:tone::panel_lit,settings_focus_==7?2:0,theme.focus);
+        const std::string language_label=std::string(tr("Langue de l’interface"))+" · "+language_name(shared_.settings.interface_language);
+        const auto &language_face=face_for(fonts,fonts.semibold,language_label);
+        ui::text(draw,language_face,language_face.font->fit(readable(language_face,language_label),21,510),1261,870,21,settings_focus_==7?tone::ink:theme.text);
+        ui::text(draw,fonts.regular,"PS5 · "+version_+" · "+tr("Mises à jour manuelles"),1240,922,17,theme.text_muted);
+        return;
+    }
     gfx::DrawList &list = canvas.list;
     const ui::Fonts &fonts = canvas.fonts;
     const ui::Theme &theme = shared_.theme;
@@ -1395,13 +1486,30 @@ void App::draw_settings(ui::Canvas &canvas) const
     fact(tr("Favorites"), group_digits(model.group_size(Group::favorites)));
     fact(tr("Recent channels"), group_digits(model.group_size(Group::recent)));
     ui::paragraph(list, fonts.regular,
-                  tr("Who made ProsperoTV, and how channels get here, is on the About tab."), x,
+                  tr("Who made ApazPlayer, and how channels get here, is on the About tab."), x,
                   y + 76.0f, 21.0f, right - x, 30.0f, theme.text_muted, 3);
     list.pop_transform();
     list.pop_opacity();
 }
 
 void App::draw_about(ui::Canvas &canvas) const
+{
+    if(legal_open_){draw_licenses(canvas);return;}
+    auto &draw=canvas.list;const auto &fonts=canvas.fonts;const auto &theme=shared_.theme;
+    ui::text(draw,fonts.semibold,tr("À propos d’ApazPlayer"),kMargin,215,46,theme.text);
+    draw.bordered_rect({96,282,1728,632},20,tone::panel,1,theme.outline);
+    draw_mark(draw,179,373,74);
+    ui::text(draw,fonts.display,"ApazPlayer",240,391,53,theme.text);
+    ui::text(draw,fonts.mono,tr("Version ")+version_,240,436,22,theme.text_muted);
+    ui::paragraph(draw,fonts.regular,tr("Votre lecteur IPTV personnel sur PS5."),144,516,28,1584,40,theme.text,2);
+    ui::paragraph(draw,fonts.regular,tr("Retrouvez vos chaînes, films et séries dans une interface conçue pour votre confort."),144,587,25,1584,38,theme.text_muted,3);
+    ui::paragraph(draw,fonts.regular,tr("ApazPlayer ne fournit aucun programme. Ajoutez votre propre source dans Sources. Vos favoris et vos réglages restent sur cette console."),144,701,23,1584,35,theme.text_muted,3);
+    const Rect button{144,804,1584,64};draw.bordered_rect(button,10,tone::panel_lit,2,tone::accent);
+    ui::text(draw,fonts.semibold,tr("Licences et composants tiers"),170,846,24,theme.text);
+    ui::text(draw,fonts.regular,tr("Croix · Ouvrir"),1695,846,21,tone::accent,gfx::Align::right);
+}
+
+void App::draw_licenses(ui::Canvas &canvas) const
 {
     gfx::DrawList &list = canvas.list;
     const ui::Fonts &fonts = canvas.fonts;
@@ -1411,9 +1519,9 @@ void App::draw_about(ui::Canvas &canvas) const
     const Color rule_color = kWhite.with_alpha(0.12f);
 
     list.push_opacity(tween::stagger(page_age_, 0, 0.06f, 0.45f));
-    ui::text(list, fonts.semibold, tr("CREDITS AND HOW IT WORKS"), kMargin, 162.0f, 18.0f,
+    ui::text(list, fonts.semibold, tr("Licences et composants tiers"), kMargin, 162.0f, 18.0f,
              tone::accent, gfx::Align::left, 4.0f);
-    paint.heading(tr("About"), kMargin - 3.0f, 224.0f, 60.0f);
+    paint.heading(tr("Licences et composants tiers"), kMargin - 3.0f, 224.0f, 60.0f);
     list.pop_opacity();
 
     // A panel is written from the top down: each piece leaves `y` where the
@@ -1469,27 +1577,19 @@ void App::draw_about(ui::Canvas &canvas) const
     // The mark, name and version sit top right, level with the kicker; the
     // paragraph starts beside them and widens once past.
     const float right = x + width;
-    const float name_left = right - paint.heading_width("ProsperoTV", 40.0f);
+    const float name_left = right - paint.heading_width("ApazPlayer", 40.0f);
     draw_mark(list, name_left - 54.0f, y + 20.0f, 68.0f);
-    paint.heading("ProsperoTV", right, y + 20.0f, 40.0f, gfx::Align::right);
+    paint.heading("ApazPlayer", right, y + 20.0f, 40.0f, gfx::Align::right);
     ui::text(list, fonts.mono, tr("Version ") + version_, right, y + 54.0f, 20.0f, theme.text_muted,
              gfx::Align::right);
     const float clear_x = name_left - 116.0f;
     const float clear_bottom = y + 62.0f;
     y += 36.0f;
-    beside(tr("Live television for PS5 homebrew, brought to you by BlackBearReloaded and carried "
-              "on by ThatGuyKalvin. Unofficial, and free software under the GNU General Public "
-              "License, version 3 or later."),
+    beside(tr("ApazPlayer pour PS5. Interface adaptée de notre application Windows, basée sur "
+           "ProsperoTV de BlackBearReloaded, ThatGuyKalvin et ses contributeurs. Logiciel libre "
+           "sous licence GNU GPL, version 3 ou ultérieure."),
            clear_x, clear_bottom, 23.0f);
     rule();
-    kicker(tr("THANKS"));
-    words(tr("Thanks to Bastian-R-dotcom for testing and feedback, to the whole PS5 homebrew "
-             "community, and to every developer whose tools and libraries make ProsperoTV "
-             "possible."),
-          theme.text, 3);
-    y += 20.0f;
-    kicker(tr("COLLABORATORS"));
-    words(tr("Cold (JMUtechnologies): testing, feedback and features from day one."), theme.text, 2);
     ui::text(list, fonts.regular, tr("Menu sound effects made with ElevenLabs."), x,
              kCreditsPanel.y + kCreditsPanel.h - 36.0f, 19.0f, theme.text_muted);
     list.pop_opacity();
@@ -1527,7 +1627,7 @@ void App::draw_about(ui::Canvas &canvas) const
         theme.text, 3);
     rule();
     kicker(tr("GOOD TO KNOW"));
-    words(tr("ProsperoTV hosts no streams of its own: every channel plays from the address its "
+    words(tr("ApazPlayer hosts no streams of its own: every channel plays from the address its "
              "playlist gives, and channels come and go without notice. Your sources, favorites and "
              "recent channels stay on this console."),
           theme.text, 4);
@@ -1608,6 +1708,19 @@ void App::draw_tuning(Frame &frame, const std::string &channel_id, float t,
 
 void App::draw_hints(ui::Canvas &canvas) const
 {
+    if(!settings_advanced_ && (current_page_==kHome || current_page_==kFavorites || current_page_==kCategories || current_page_==kLive || current_page_==kSources || vod_page() || current_page_==kSettings))
+    {
+        const char *detail=current_page_==kHome?tr("L2 / R2  À l’affiche     Carré  Ma liste     Pavé tactile  Fiche"):
+            current_page_==kFavorites?tr("Carré  Retirer de ma liste     Pavé tactile  Fiche"):
+            current_page_==kLive?tr("Carré  Favori     Triangle  Rechercher     Pavé tactile  Guide TV"):
+            current_page_==kCategories?tr("Triangle  Rechercher une catégorie"):
+            current_page_==kSources?tr("Carré  Gérer une source     Options  Actualiser"):
+            vod_page()?tr("Carré  Ma liste     Triangle  Rechercher     R3  Trier     Pavé tactile  Fiche"):tr("Préférences enregistrées sur cette console");
+        ui::text(canvas.list,canvas.fonts.regular,canvas.fonts.regular.font->fit(detail,18,920),kMargin,1022,18,shared_.theme.text_muted);
+        ui::text(canvas.list,canvas.fonts.regular,tr("L1 / R1  Rubriques    Croix  Choisir    Rond  Retour"),1824,1022,18,shared_.theme.text_muted,gfx::Align::right);
+        return;
+    }
+
     ui::Hint hints[9];
     int count = 0;
     if (search_focused_)
@@ -1619,7 +1732,7 @@ void App::draw_hints(ui::Canvas &canvas) const
     }
     else
     {
-        switch (tabs_.active())
+        switch (current_page_)
         {
         case kHome:
             hints[count++] = {ui::Button::cross, tr("Watch")};
@@ -1630,7 +1743,7 @@ void App::draw_hints(ui::Canvas &canvas) const
         case kFavorites:
             count = browse_.hints(hints, 5);
             hints[count++] = {ui::Button::touchpad,
-                              tabs_.active() == kFavorites ? tr("Folders") : tr("Categories")};
+                              current_page_ == kFavorites ? tr("Folders") : tr("Categories")};
             hints[count++] = {ui::Button::left_stick,
                               multiview_.pinned()     ? tr("Close picture in picture")
                               : multiview_.choosing() ? tr("Back to multiview")
@@ -1640,6 +1753,7 @@ void App::draw_hints(ui::Canvas &canvas) const
             count = sources_.hints(hints, 7);
             break;
         case kVod:
+        case kSeries:
             count = vod_.hints(hints, 7);
             break;
         case kSettings:
@@ -1653,11 +1767,11 @@ void App::draw_hints(ui::Canvas &canvas) const
         }
     }
     const bool own_hints =
-        tabs_focused_ || (tabs_.active() == kSources &&
+        tabs_focused_ || (current_page_ == kSources &&
                           (sources_.choosing_user_agent() || sources_.choosing_timing()));
-    if (!own_hints && tabs_.active() < kSettings && tabs_.active() != kVod)
+    if (!own_hints && current_page_ < kSettings && !vod_page())
         hints[count++] = {ui::Button::options, tr("Update")};
-    if (!own_hints && tabs_.active() != kLive && tabs_.active() != kVod &&
+    if (!own_hints && current_page_ != kLive && !vod_page() &&
         !(browsing() && shared_.model.filtering()))
         hints[count++] = {ui::Button::circle, tr("Live TV")};
     ui::HintLayout layout;
@@ -1715,20 +1829,26 @@ void App::draw(Frame &frame, bool themed) const
     else
     {
         draw_header(canvas);
-        switch (tabs_.active())
+        switch (current_page_)
         {
         case kHome:
             home_.draw(canvas);
             break;
         case kLive:
+            live_.draw(canvas);
+            break;
         case kFavorites:
-            browse_.draw(canvas);
+            home_.draw_saved(canvas);
             break;
         case kSources:
-            sources_.draw(canvas);
+            source_hub_.draw(canvas);
             break;
         case kVod:
+        case kSeries:
             vod_.draw(canvas);
+            break;
+        case kCategories:
+            categories_.draw(canvas);
             break;
         case kSettings:
             draw_settings(canvas);
@@ -1742,6 +1862,7 @@ void App::draw(Frame &frame, bool themed) const
 
     // What floats: glass over the screens.
     ui::Canvas over{frame.overlay, shared_.fonts, glass_texture_, shared_.clock};
+    draw_language_picker(over);
     shared_.toasts.draw(over);
     announcements_.draw(over);
     search_.draw(over);
@@ -1762,7 +1883,7 @@ void App::draw(Frame &frame, bool themed) const
                  kWidth / 2, 490, 40, shared_.theme.text, gfx::Align::center);
         ui::text(over.list, over.fonts.regular,
                  storage_action_ == StorageAction::share_import
-                     ? tr("Keep ProsperoTV open until this finishes.")
+                     ? tr("Keep ApazPlayer open until this finishes.")
                      : tr("Keep the drive connected until this finishes."),
                  kWidth / 2, 555, 26, shared_.theme.text_muted, gfx::Align::center);
         over.list.arc(kWidth / 2, 635, 22, 4, shared_.clock * 4, 2.2f, tone::accent);
@@ -1826,7 +1947,7 @@ void App::draw_intro(ui::Canvas &canvas) const
         list.push_opacity(mark);
         list.circle(screen.cx(), screen.cy() - 26.0f, 150.0f, kWhite.with_alpha(0.06f));
         draw_mark(list, screen.cx(), screen.cy() - 34.0f, 132.0f);
-        ui::text(list, shared_.fonts.display, "ProsperoTV", screen.cx(), screen.cy() + 96.0f, 54.0f,
+        ui::text(list, shared_.fonts.display, "ApazPlayer", screen.cx(), screen.cy() + 96.0f, 54.0f,
                  kWhite.with_alpha(0.96f), gfx::Align::center);
         list.pop_opacity();
         // The tube warming up: white first, then the colour comes through.

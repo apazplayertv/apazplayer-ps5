@@ -37,4 +37,10 @@ if [[ -f $patch ]] && ! git -C "$kit" apply --reverse --check "$patch" 2>/dev/nu
     git -C "$kit" apply --check "$patch"
     git -C "$kit" apply "$patch"
 fi
+# ApazPlayer's host-only Mesa upload compatibility patch.
+apaz_patch="$root/../apaz/mesa-buffer.patch"
+if [[ -f $apaz_patch ]] && ! git -C "$kit" apply --reverse --check "$apaz_patch" 2>/dev/null; then
+    git -C "$kit" apply --check "$apaz_patch"
+    git -C "$kit" apply "$apaz_patch"
+fi
 printf '%s\n' "$kit"

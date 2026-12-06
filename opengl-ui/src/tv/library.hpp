@@ -75,6 +75,12 @@ struct ResumeItem
     std::uint64_t position_us = 0, duration_us = 0;
 };
 
+struct MediaFavorite
+{
+    int kind = 0;
+    std::string id, title, detail, logo;
+};
+
 class Library
 {
   public:
@@ -137,6 +143,8 @@ class Library
     std::unordered_set<std::string> folder_channels(std::string_view folder) const;
     bool put_in_folder(std::string_view folder, std::string_view channel, bool included);
     bool remove_from_folders(std::string_view channel);
+    std::vector<MediaFavorite> media_favorites(std::uint64_t source) const;
+    bool save_media_favorite(std::uint64_t source, const MediaFavorite &item, bool saved);
 
   private:
     sqlite3 *db_ = nullptr;

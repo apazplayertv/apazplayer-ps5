@@ -367,8 +367,11 @@ bool Model::open()
     return true;
 }
 
+Model::~Model(){close_for_storage();}
+
 void Model::close()
 {
+    enable_cinema(false);
     cancel_source_check();
     (void)viewing_tick(false);
     cancel_home_play();
@@ -434,10 +437,10 @@ void Model::poll()
     poll_home_playback();
     poll_discovery();
     vod_.poll(!home_waiting_ && !refreshing() && !guide_thread_ && !search_busy());
-    search_movies_.poll(!home_waiting_ && (searching_ || vod_overview_) && !refreshing() &&
+    search_movies_.poll(!home_waiting_ && (searching_ || vod_overview_ || cinema_) && !refreshing() &&
                         !guide_thread_ && !vod_.busy() && !vod_.requested() &&
                         !search_shows_.busy());
-    search_shows_.poll(!home_waiting_ && (searching_ || vod_overview_) && !refreshing() &&
+    search_shows_.poll(!home_waiting_ && (searching_ || vod_overview_ || cinema_) && !refreshing() &&
                        !guide_thread_ && !vod_.busy() && !vod_.requested() &&
                        !search_movies_.busy() && !search_movies_.requested());
     // A finished On Demand download may have changed the saved lists' sizes.
@@ -1356,6 +1359,7 @@ void Model::apply_account_password(const char *password)
 
 void Model::refresh()
 {
+    enable_cinema(false);
     cancel_source_check("Check stopped for source refresh");
     cancel_home_play();
     set_vod_overview(false);

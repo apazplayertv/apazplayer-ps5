@@ -157,6 +157,7 @@ class Model
     // /data/prosperotv/config on the console, any folder on a PC. cache_dir
     // holds the downloaded channel lists; empty means beside the rest.
     explicit Model(std::string data_dir, std::string cache_dir = {});
+    ~Model();
     Model(const Model &) = delete;
     Model &operator=(const Model &) = delete;
 
@@ -317,8 +318,28 @@ class Model
         std::string id, title, detail, logo;
         bool on_demand = false;
         std::uint64_t position_us = 0, duration_us = 0;
+        int cinema_kind = -1; // -1 resume, 0 movie, 1 series, 2 live
+        std::uint64_t source = 0;
+        std::string plot{}, year{}, rating{}, genre{};
     };
     std::array<std::vector<HomeItem>, 3> home_items() const;
+    void enable_cinema(bool enabled);
+    std::array<std::vector<HomeItem>, 3> cinema_items() const;
+    bool play_cinema(const HomeItem &item);
+    void request_cinema_details(const HomeItem &item);
+    HomeItem describe_cinema(HomeItem item) const;
+    std::array<std::vector<HomeItem>,3> cinema_saved_items() const;
+    bool toggle_cinema_favorite(const HomeItem &item);
+    bool toggle_vod_favorite(unsigned index);
+    struct CinemaCategory
+    {
+        std::string name;
+        int kind = 0;
+        unsigned count = 0;
+        bool genre = false;
+    };
+    std::vector<CinemaCategory> cinema_categories() const;
+    bool choose_cinema_category(const CinemaCategory &category);
     bool play_home(std::string_view id, bool on_demand);
     bool cancel_home_play();
     bool play_vod(unsigned index);
@@ -830,7 +851,9 @@ class Model
     std::uint64_t discovery_due_ = 0;
     unsigned discovery_revision_ = 0, discovery_missing_ = 0, discovery_pending_missing_ = 0;
     bool discovery_truncated_ = false, discovery_pending_truncated_ = false;
-    bool searching_ = false, vod_overview_ = false;
+    bool searching_ = false, vod_overview_ = false, cinema_ = false;
+    std::uint64_t cinema_source_ = 0;
+    std::int64_t cinema_saved_source_ = 0;
     CatalogCounts counts_;
     bool vod_was_busy_ = false;
     void refresh_counts();
@@ -840,7 +863,7 @@ class Model
     }
     bool search_pending() const
     {
-        return (searching_ || vod_overview_) &&
+        return (searching_ || vod_overview_ || cinema_) &&
                (search_movies_.requested() || search_shows_.requested());
     }
     bool home_vod_allowed(const ResumeItem &item) const;

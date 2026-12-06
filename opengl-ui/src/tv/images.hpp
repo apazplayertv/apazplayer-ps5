@@ -19,8 +19,8 @@ struct ImagePixels
     int width = 0, height = 0;
     std::vector<std::uint8_t> rgba;
 };
-// PNG and JPEG, at most 2 MiB compressed and 1024 x 1024 decoded. The
-// returned picture fits within 256 x 256, retaining its aspect ratio.
+// PNG and JPEG, at most 2 MiB compressed and 4096 per side / 8 megapixels decoded. The
+// returned picture fits within 512 x 512, retaining its aspect ratio.
 bool decode_image(std::span<const std::uint8_t> bytes, ImagePixels *image);
 
 struct ImageTexture

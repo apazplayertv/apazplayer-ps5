@@ -192,6 +192,10 @@ namespace tv
 
 void start_update_check()
 {
+    // ApazPlayer uses manual updates; never request or install ProsperoTV releases.
+    constexpr bool automatic_updates = false;
+    if (!automatic_updates)
+        return;
     {
         const std::lock_guard guard(g_lock);
         if (g_started)

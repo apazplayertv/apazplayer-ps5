@@ -1,3 +1,7 @@
+> **ApazPlayer PS5 — fork local de développement.** Les modifications et les
+> instructions propres à ApazPlayer sont dans [apaz/README.md](apaz/README.md).
+> La documentation ProsperoTV d'origine et ses crédits sont conservés ci-dessous.
+
 <p align="center">
   <img src="sce_sys/icon0.png" width="128" alt="ProsperoTV icon">
 </p>

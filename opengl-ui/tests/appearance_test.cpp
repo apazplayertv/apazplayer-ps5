@@ -10,14 +10,14 @@ TEST(Appearance, ThemeAndContrastPreserveVideoAndMakeTextOpaque)
 {
     ptv::Frame frame;
     frame.glass_texture = 7;
-    frame.scene.rounded_rect({0, 0, 100, 100}, 0, ptv::Color{.8f, .2f, .1f, .3f});
+    frame.scene.rounded_rect({0, 0, 100, 100}, 0, ptv::Color{.1f, .2f, .8f, .3f});
     frame.scene.image(8, {100, 0, 100, 100}, ptv::gfx::kFullUv, ptv::kWhite);
     const auto image = frame.scene.instances().back();
     frame.overlay.image(7, {500, 500, 500, 500}, {.25f, .25f, .5f, .5f}, ptv::kWhite);
     ptv::Settings settings;
     settings.theme = 1;
     ptv::apply_appearance(frame, settings);
-    EXPECT_FLOAT_EQ(frame.scene.instances()[0].color_top[0], .1f);
+    EXPECT_FLOAT_EQ(frame.scene.instances()[0].color_top[0], .8f * (177.f/255.f));
     EXPECT_FLOAT_EQ(frame.scene.instances()[0].color_top[2], .8f);
     EXPECT_EQ(frame.scene.instances().back().params[3], image.params[3]);
     EXPECT_EQ(frame.scene.instances().back().color_top[0], image.color_top[0]);

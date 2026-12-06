@@ -293,6 +293,7 @@ void Model::warn_account_expiry()
 
 void Model::use_saved_source(std::int64_t id)
 {
+    enable_cinema(false);
     if (refreshing())
     {
         notify(Level::warning, tr("An update is running"),
@@ -530,11 +531,26 @@ bool Model::remove_source(std::int64_t id)
 {
     if (!require_parent())
         return false;
-    if (id <= 4 || refreshing() || !library_.remove_source(id))
-        return false;
+    if(id<=1 || refreshing())return false;
+    if(id<=4)
+    {
+        const auto *source=saved_source(id);if(!source)return false;
+        auto cleared=*source;cleared.url.clear();cleared.username.clear();cleared.password.clear();cleared.mac.clear();
+        if(!library_.save_source(&cleared))return false;
+    }
+    else if(!library_.remove_source(id))return false;
     sources_ = library_.sources();
     if (selected_source_id_ == id)
-        use_saved_source(1);
+    {
+        enable_cinema(false);
+        if(const auto *empty=saved_source(1))
+        {
+            library_.select_source(1);select_source_record(*empty);provider_category_.clear();
+            load_cache();iptv::SaveActiveSource(path("iptv-active-source-v1.txt"),active_source_);
+            set_status(tr("No source"),Level::ready);
+        }
+    }
+    ++revision_;
     return true;
 }
 

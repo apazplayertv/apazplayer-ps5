@@ -20,7 +20,7 @@ constexpr std::size_t kMaxBytes = 2u * 1024u * 1024u;
 constexpr std::size_t kCacheSize = 64;
 bool dimensions(unsigned width, unsigned height)
 {
-    return width > 0 && height > 0 && width <= 1024 && height <= 1024;
+    return width > 0 && height > 0 && width <= 4096 && height <= 4096 && std::uint64_t(width)*height <= 8u*1024u*1024u;
 }
 struct JpegError
 {
@@ -70,7 +70,7 @@ bool decode_jpeg(std::span<const std::uint8_t> bytes, ImagePixels *out)
     out->width = static_cast<int>(decoder.output_width);
     out->height = static_cast<int>(decoder.output_height);
     out->rgba.resize(static_cast<std::size_t>(out->width) * out->height * 4);
-    unsigned char row[1024 * 3];
+    unsigned char row[4096 * 3];
     while (decoder.output_scanline < decoder.output_height)
     {
         const auto y = decoder.output_scanline;
@@ -125,14 +125,14 @@ bool decode_image(std::span<const std::uint8_t> bytes, ImagePixels *image)
         return false;
 
     const int longest = std::max(decoded.width, decoded.height);
-    if (longest <= 256)
+    if (longest <= 512)
     {
         *image = std::move(decoded);
         return true;
     }
     ImagePixels scaled;
-    scaled.width = std::max(1, decoded.width * 256 / longest);
-    scaled.height = std::max(1, decoded.height * 256 / longest);
+    scaled.width = std::max(1, decoded.width * 512 / longest);
+    scaled.height = std::max(1, decoded.height * 512 / longest);
     scaled.rgba.resize(static_cast<std::size_t>(scaled.width) * scaled.height * 4);
     // Area average in premultiplied alpha keeps transparent logo edges clean.
     for (int y = 0; y < scaled.height; ++y)
