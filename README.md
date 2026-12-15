@@ -27,7 +27,7 @@
 
 - **Interface 4K OpenGL pensée pour la DualSense** : navigation rapide au D-Pad, L2/R2, recherche instantanée, favoris et reprise de lecture.
 - **Décodage matériel PS5 natif** : H.264, HEVC (H.265) et VP9 jusqu'en 4K.
-- **Essai gratuit 30 jours & QR Code natif** : adresse MAC, Device Key et QR Code scannable affichés directement sur la TV pour activer ou envoyer vos playlists depuis votre téléphone via [panel.apazplayer.com](https://panel.apazplayer.com).
+- **Essai gratuit 14 jours & QR Code natif** : adresse MAC, Device Key et QR Code scannable affichés directement sur la TV pour activer ou envoyer vos playlists depuis votre téléphone via [panel.apazplayer.com](https://panel.apazplayer.com).
 - **Sources M3U / M3U8 & Xtream Codes** : TV en direct, Films, Séries, guide EPG (En cours / À suivre), rattrapage (catch-up) et Multiview.
 - **5 langues intégrées** : Français, English, Español, Português et العربية (RTL complet).
 - **Contrôle complet pendant la lecture** : pistes audio, sous-titres, format d'image, pause du direct, minuterie de veille et statistiques de flux.
