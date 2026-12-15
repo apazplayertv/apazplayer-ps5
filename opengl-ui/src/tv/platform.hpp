@@ -102,4 +102,24 @@ void update_cancel();
 bool update_apply();
 void update_finish();
 
+// ---- ApazPlayer licensing (30-day trial + MAC/Device Key activation) ----
+struct LicenseState
+{
+    bool active = false;
+    bool ready = false;
+    bool refreshing = false;
+    bool usable = true;
+    bool welcome_pending = false;
+    int days_remaining = 30;
+    std::string status; // "trial", "active_1y", "active_lifetime", "expired", "banned"
+    std::string mac_address;
+    std::string device_key;
+    std::string portal_url;
+    std::string qr_url;
+    std::string error;
+};
+bool license_poll(LicenseState *state);
+void license_refresh();
+void license_dismiss_welcome();
+
 } // namespace ptv::platform

@@ -41,6 +41,7 @@
 #include "tv_storage.hpp"
 #include "tv_tuning.h"
 #include "tv_update.hpp"
+#include "tv_license.hpp"
 #include "tv/platform.hpp"
 #include "tv/stream_sniff.hpp"
 #include "tv/playback_osd.hpp"
@@ -1376,6 +1377,7 @@ int main()
         tv_tuning_set_dump_dir(dev_dir.c_str());
     }
     tv::start_update_check();
+    tv::start_license_check();
     LastPlayback last;
     std::string menu_notice =
         recovered_crash
@@ -1496,6 +1498,12 @@ int main()
         if (resume)
             controls.restore_playback(*resume);
         const bool osd_ready = controls.load_fonts(tv::storage::app_file("assets/fonts"));
+        const std::string preferred_audio =
+            ptv::preferred_language_code(settings.preferred_audio_language, false,
+                                         ptv::interface_language());
+        const std::string preferred_subtitle =
+            ptv::preferred_language_code(settings.preferred_subtitle_language, true,
+                                         ptv::interface_language());
         struct PlaybackControlsContext
         {
             ptv::PlaybackOsd *osd;
@@ -1504,7 +1512,20 @@ int main()
             ptv::Model *model;
             std::atomic<bool> *viewing_blocked;
             bool osd_ready;
-        } input_context{&controls, &settings, &phone, &model, &viewing_blocked, osd_ready};
+            std::string preferred_audio;
+            std::string preferred_subtitle;
+            bool audio_pref_applied;
+            bool subtitle_pref_applied;
+        } input_context{&controls,
+                        &settings,
+                        &phone,
+                        &model,
+                        &viewing_blocked,
+                        osd_ready,
+                        preferred_audio,
+                        preferred_subtitle,
+                        resume.has_value() || preferred_audio.empty(),
+                        resume.has_value() || preferred_subtitle.empty()};
         iptv_player_set_controls(
             [](void *context, int action) -> int
             {
@@ -1521,11 +1542,66 @@ int main()
                 auto &osd = *input.osd;
                 iptv_player_audio_state_t audio{};
                 iptv_player_audio_state(&audio);
+                if (!input.audio_pref_applied && audio.count > 1u && !audio.pending)
+                {
+                    std::uint32_t best_pid = 0;
+                    int best_score = 0;
+                    for (std::uint32_t i = 0; i < audio.count; ++i)
+                    {
+                        const char *lang =
+                            audio.languages[i][0] ? audio.languages[i] : audio.tracks[i].language;
+                        if (ptv::track_matches_language(lang, audio.titles[i],
+                                                        input.preferred_audio))
+                        {
+                            const int score = audio.tracks[i].audio_type == 0u ? 2 : 1;
+                            if (score > best_score)
+                            {
+                                best_score = score;
+                                best_pid = audio.tracks[i].pid;
+                            }
+                        }
+                    }
+                    if (best_pid != 0u && best_pid != audio.selected_pid)
+                    {
+                        (void)iptv_player_select_audio(best_pid);
+                        say("[TV] auto-audio lang=%s pid=%u", input.preferred_audio.c_str(),
+                            best_pid);
+                    }
+                    input.audio_pref_applied = true;
+                }
                 osd.set_audio_state(audio);
                 iptv_player_quality_state_t quality{};
                 iptv_player_quality_state(&quality);
                 osd.set_quality_state(quality);
                 const auto subtitle_state = iptv::player_subtitles().state();
+                if (!input.subtitle_pref_applied && !subtitle_state.tracks.empty())
+                {
+                    std::uint32_t best_id = 0;
+                    int best_score = 0;
+                    for (const auto &track : subtitle_state.tracks)
+                    {
+                        if (ptv::track_matches_language(track.language.c_str(),
+                                                        track.title.c_str(),
+                                                        input.preferred_subtitle))
+                        {
+                            const int score = !track.forced && !track.hearing_impaired ? 3
+                                              : !track.forced                          ? 2
+                                                                                       : 1;
+                            if (score > best_score)
+                            {
+                                best_score = score;
+                                best_id = track.id;
+                            }
+                        }
+                    }
+                    if (best_id != 0u && best_id != subtitle_state.selected)
+                    {
+                        (void)iptv::player_subtitles().select(best_id);
+                        say("[TV] auto-subtitle lang=%s id=%u", input.preferred_subtitle.c_str(),
+                            best_id);
+                    }
+                    input.subtitle_pref_applied = true;
+                }
                 osd.set_subtitle_state(subtitle_state);
                 iptv_player_live_state_t live{};
                 iptv_player_live_state(&live);
@@ -1573,9 +1649,15 @@ int main()
                 if (osd.copy_picture_settings(*input.settings))
                     ptv::save_settings(tv::storage::config_dir(), *input.settings);
                 if (const auto selected = osd.take_audio_selection())
+                {
+                    input.audio_pref_applied = true;
                     (void)iptv_player_select_audio(*selected);
+                }
                 if (const auto selected = osd.take_subtitle_selection())
+                {
+                    input.subtitle_pref_applied = true;
                     (void)iptv::player_subtitles().select(*selected);
+                }
                 if (TV_DEV_SCRIPTS != 0 && action >= 0)
                     say("[TV] playback control action=%d handled=%d", action, handled);
                 return handled;
@@ -1730,8 +1812,8 @@ int main()
         }
         if ((media.presented || outcome.result == 0) &&
             model.finish_vod(request, media.position_us, media.duration_us,
-                             outcome.result == 0 && !viewing_blocked && phone.selected.empty() &&
-                                 !selected_quality))
+                             settings.auto_next_episode && outcome.result == 0 &&
+                                 !viewing_blocked && phone.selected.empty() && !selected_quality))
         {
             ptv::PlayRequest next;
             if (model.take_play_request(&next))

@@ -231,6 +231,8 @@ class App
     void handle_settings_home(const InputFrame &,ui::Feedback &);
     void draw_language_picker(ui::Canvas &) const;
     void draw_pairing(ui::Canvas &canvas) const;
+    void draw_license(ui::Canvas &canvas) const;
+    void sync_license_qr();
     void draw_about(ui::Canvas &canvas) const;
     void draw_licenses(ui::Canvas &canvas) const;
     void draw_hints(ui::Canvas &canvas) const;
@@ -276,6 +278,12 @@ class App
     int pair_qr_size_ = 0;
     unsigned pair_seconds_ = 0;
     bool pairing_open_ = false, pair_requested_ = false, forget_requested_ = false;
+    platform::LicenseState license_;
+    std::string license_qr_url_;
+    std::vector<bool> license_qr_;
+    int license_qr_size_ = 0;
+    bool license_open_ = false;
+    bool low_trial_shown_ = false;
     bool settings_changed_ = false;
     bool failure_seen_ = false;
     float page_age_ = 10.0f;      // seconds since the tab changed

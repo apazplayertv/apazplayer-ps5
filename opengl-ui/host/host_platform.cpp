@@ -544,6 +544,13 @@ void update_finish()
     g_update.begun = false;
 }
 
+bool license_poll(LicenseState *)
+{
+    return false;
+}
+void license_refresh() {}
+void license_dismiss_welcome() {}
+
 } // namespace ptv::platform
 
 #include "tv/recording.hpp"

@@ -6,7 +6,8 @@
 
 The existing pixel shader supplies R', G', B' in v0..2, and the unused
 matrix constant s55 selects the mode:
-0=SDR unchanged, 1=PQ to SDR, 2=HLG to PQ, 3=HLG to SDR, 4=PQ unchanged.
+0=SDR unchanged, 1=PQ to SDR, 2=HLG to PQ, 3=HLG to SDR, 4=PQ unchanged,
+5=DV Profile 5 (PQ LMS) to PQ, 6=DV Profile 5 (PQ LMS) to SDR.
 HDR exports B10G10R10A2 and SDR B8G8R8A8: both VideoOut formats are
 the BGR variants, blue in the low component and red in the third, so the
 export order is the same at either depth (packing red low swapped red and
@@ -45,6 +46,10 @@ def shader():
     emit('s_cbranch_scc1 export_color')
     emit('s_cmp_eq_u32 s55, 1')
     emit('s_cbranch_scc1 pq_decode')
+    emit('s_cmp_eq_u32 s55, 5')
+    emit('s_cbranch_scc1 pq_decode')
+    emit('s_cmp_eq_u32 s55, 6')
+    emit('s_cbranch_scc1 pq_decode')
     for c in range(3):
         emit(f'v_mul_f32_e32 v3, v{c}, v{c}')
         mul(3, 1 / 3, 3)
@@ -66,6 +71,7 @@ def shader():
         emit(f'v_mul_f32_e32 v{c}, v3, v{c}')
     emit('s_cmp_eq_u32 s55, 2')
     emit('s_cbranch_scc0 sdr_encode')
+    emit('pq_encode:')
     for c in range(3):
         mul(c, 203 / 10000, c)
         power(c, .1593017578125)
@@ -88,6 +94,20 @@ def shader():
         emit(f'v_mul_f32_e32 v{c}, v3, v{c}')
         power(c, 1 / .1593017578125)
         mul(c, 10000 / 203, c)
+    emit('s_cmp_eq_u32 s55, 1')
+    emit('s_cbranch_scc1 sdr_encode')
+    lms_to_bt2020 = ((3.436607, -2.506452, 0.069845),
+                     (-0.791330, 1.983600, -0.192271),
+                     (-0.025950, -0.098914, 1.124864))
+    for row, coefficients in enumerate(lms_to_bt2020):
+        mul(row + 3, coefficients[0], 0)
+        for column in (1, 2):
+            mul(6, coefficients[column], column)
+            emit(f'v_add_f32_e32 v{row + 3}, v{row + 3}, v6')
+    for c in range(3):
+        emit(f'v_max_f32_e32 v{c}, 0, v{c + 3}')
+    emit('s_cmp_eq_u32 s55, 5')
+    emit('s_cbranch_scc1 pq_encode')
     emit('sdr_encode:')
     matrix = ((1.660491, -.587641, -.072850), (-.124550, 1.132900, -.008350),
               (-.018151, -.100579, 1.118730))

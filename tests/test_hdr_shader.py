@@ -84,19 +84,24 @@ def execute(rgb, mode):
 def reference(rgb, mode):
     if mode in (0, 4):
         return rgb
-    if mode == 1:
+    if mode in (1, 5, 6):
         def decode(x):
             p = x ** (32 / 2523)
             return 10000 * (max(p - 3424 / 4096, 0) / (2413 / 128 - 2392 / 128 * p)) ** (16384 / 2610)
         light = [decode(x) for x in rgb]
+        if mode in (5, 6):
+            lms_to_bt2020 = ((3.436607, -2.506452, 0.069845),
+                             (-0.791330, 1.983600, -0.192271),
+                             (-0.025950, -0.098914, 1.124864))
+            light = [max(0.0, sum(a * b for a, b in zip(row, light))) for row in lms_to_bt2020]
     else:
         scene = [x*x / 3 if x <= .5 else (math.exp((x-.55991073)/.17883277)+.28466892)/12 for x in rgb]
         gain = 1000 * sum(a*b for a, b in zip(scene, (.2627, .6780, .0593))) ** .2
         light = [x * gain for x in scene]
-    if mode == 2:
+    if mode in (2, 5):
         def encode(x):
             p = (x / 10000) ** (2610 / 16384)
-            return ((3424 / 4096 + 2413 / 128 * p) / (1 + 2392 / 128 * p)) ** (2523 / 32)
+            return min(1.0, max(0.0, ((3424 / 4096 + 2413 / 128 * p) / (1 + 2392 / 128 * p)) ** (2523 / 32)))
         return [encode(x) for x in light]
     matrix = ((1.660491, -.587641, -.072850), (-.124550, 1.132900, -.008350),
               (-.018151, -.100579, 1.118730))
@@ -112,15 +117,41 @@ class HdrShaderTest(unittest.TestCase):
                   (1, 0, 0), (0, 1, 0), (0, 0, 1), (.01, .02, .03)]
         rng = random.Random(2100)
         colors += [tuple(rng.random() for _ in range(3)) for _ in range(100)]
-        for mode in range(5):
+        for mode in range(7):
             for rgb in colors:
                 with self.subTest(mode=mode, rgb=rgb):
                     actual, expected = execute(rgb, mode), reference(rgb, mode)
                     # Both VideoOut formats are BGR: blue in the low component in every mode.
                     expected = expected[::-1]
                     for a, b in zip(actual, expected):
-                        self.assertAlmostEqual(a, b, delta=0.0001)
+                        self.assertAlmostEqual(a, b, delta=0.0002 if mode >= 5 else 0.0001)
                     self.assertTrue(all(0 <= x <= 1 for x in actual))
+
+    def test_dovi_p5_iptpqc2_roundtrip(self):
+        def pq_encode(nits):
+            p = (nits / 10000.0) ** (2610 / 16384)
+            return ((3424 / 4096 + 2413 / 128 * p) / (1 + 2392 / 128 * p)) ** (2523 / 32)
+
+        bt2020_to_lms = ((1688 / 4096, 2146 / 4096, 262 / 4096),
+                         (683 / 4096, 2951 / 4096, 462 / 4096),
+                         (99 / 4096, 309 / 4096, 3688 / 4096))
+        lms_to_ipt = ((0.4000, 0.4000, 0.2000),
+                      (4.4550, -4.8510, 0.3960),
+                      (0.8056, 0.3572, -1.1628))
+        ipt_to_lms = ((1.0, 0.097569, 0.205226),
+                      (1.0, -0.113876, 0.133217),
+                      (1.0, 0.032615, -0.676887))
+        for rgb_nits in ((0.0, 0.0, 0.0), (203.0, 203.0, 203.0), (1000.0, 100.0, 50.0),
+                         (50.0, 800.0, 120.0), (80.0, 150.0, 900.0), (4000.0, 4000.0, 4000.0)):
+            lms = [sum(a * b for a, b in zip(row, rgb_nits)) for row in bt2020_to_lms]
+            lms_pq = [pq_encode(x) for x in lms]
+            ipt = [sum(a * b for a, b in zip(row, lms_pq)) for row in lms_to_ipt]
+            # Simulate prologue: pixel_cb multiplies (I, P, T) -> clamped LMS'.
+            lms_recovered = [min(1.0, max(0.0, sum(a * b for a, b in zip(row, ipt)))) for row in ipt_to_lms]
+            bgr_pq = execute(lms_recovered, 5)
+            expected_pq = [pq_encode(x) for x in rgb_nits][::-1]
+            for a, b in zip(bgr_pq, expected_pq):
+                self.assertAlmostEqual(a, b, delta=0.0005)
 
 
 if __name__ == '__main__':

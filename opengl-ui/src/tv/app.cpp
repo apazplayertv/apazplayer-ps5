@@ -83,9 +83,13 @@ enum FormRow : int
     kRowShare,
     kRowLanguage,
     kRowAudioOutput,
+    kRowPreferredAudio,
+    kRowPreferredSubtitle,
+    kRowAutoNextEpisode,
     kRowStatsLine,
     kRowMovies,
     kRowShows,
+    kRowLicense,
 };
 
 constexpr unsigned kAllowances[] = {0, 15, 30, 60, 90, 120, 180};
@@ -235,6 +239,25 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
         .add_toggle(kRowAudioNormalization, tr("Normalize channel volume"),
                     settings.audio_normalization)
         .description = tr("Gradually balances channel volume and limits loud peaks.");
+    form_
+        .add_choice(kRowPreferredAudio, tr("Langue audio préférée"),
+                    {tr("Suivre l’interface"), tr("Originale"), "Français", "English", "Español",
+                     "Deutsch", "Italiano", "Português", "العربية"},
+                    settings.preferred_audio_language)
+        .description =
+        tr("Sélectionne automatiquement cette piste audio au lancement d’un film ou épisode.");
+    form_
+        .add_choice(kRowPreferredSubtitle, tr("Sous-titres préférés"),
+                    {tr("Désactivés"), tr("Suivre l’interface"), "Français", "English", "Español",
+                     "Deutsch", "Italiano", "Português", "العربية"},
+                    settings.preferred_subtitle_language)
+        .description =
+        tr("Active automatiquement ces sous-titres au lancement lorsqu’ils sont disponibles.");
+    form_
+        .add_toggle(kRowAutoNextEpisode, tr("Épisode suivant automatique"),
+                    settings.auto_next_episode)
+        .description =
+        tr("Enchaîne automatiquement l’épisode suivant à la fin d’un épisode de série.");
     form_.add_header(tr("PHONE REMOTE"));
     form_.add_action(kRowPair, tr("Pair a phone")).chevron = true;
     form_.add_value(kRowPhones, tr("Remembered phones"), "0");
@@ -244,6 +267,7 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     form_.add_value(kRowMovies, tr("Movies"), "");
     form_.add_value(kRowShows, tr("TV shows"), "");
     form_.add_action(kRowUpdate, tr("Download it again now"));
+    form_.add_action(kRowLicense, "Activation & Licence (MAC)");
     form_.add_toggle(kRowHideFailed, tr("Hide channels that failed"), settings.hide_failed);
     form_.add_toggle(kRowResume, tr("Start on the last channel"), settings.resume_last);
     form_.add_toggle(kRowPreview, tr("Live previews"), settings.live_preview).description =
@@ -445,6 +469,107 @@ void App::set_pairing_info(std::string url, std::string code, unsigned seconds, 
     pair_seconds_ = seconds;
     form_.set_value_text(kRowPhones, std::to_string(phones));
     form_.set_disabled(kRowForgetPhones, phones == 0);
+}
+
+void App::sync_license_qr()
+{
+    const std::string &target = !license_.qr_url.empty() ? license_.qr_url : license_.portal_url;
+    if (target == license_qr_url_)
+        return;
+    license_qr_url_ = target;
+    license_qr_.clear();
+    license_qr_size_ = 0;
+    if (target.empty())
+        return;
+    uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
+    uint8_t temp[sizeof(qr)];
+    if (qrcodegen_encodeText(target.c_str(), temp, qr, qrcodegen_Ecc_LOW, 1, 10,
+                             qrcodegen_Mask_AUTO, true))
+    {
+        license_qr_size_ = qrcodegen_getSize(qr);
+        license_qr_.resize(static_cast<std::size_t>(license_qr_size_ * license_qr_size_));
+        for (int y = 0; y < license_qr_size_; ++y)
+            for (int x = 0; x < license_qr_size_; ++x)
+                license_qr_[static_cast<std::size_t>(y * license_qr_size_ + x)] =
+                    qrcodegen_getModule(qr, x, y);
+    }
+}
+
+void App::draw_license(ui::Canvas &canvas) const
+{
+    auto &list = canvas.list;
+    const auto &fonts = canvas.fonts;
+    const auto &theme = shared_.theme;
+    list.rounded_rect({0, 0, kWidth, kHeight}, 0, tone::night.with_alpha(0.92f));
+    draw_glass(canvas, theme, {240, 140, 1440, 800}, 28);
+
+    const bool blocking = license_.ready && !license_.usable;
+    const std::string heading = blocking
+                                    ? "Essai 14 jours termine - Activation requise"
+                                    : (license_.status == "active_lifetime"
+                                           ? "ApazPlayer - Licence A vie active"
+                                           : (license_.status == "active_1y"
+                                                  ? "ApazPlayer - Licence 1 An active"
+                                                  : "ApazPlayer - Essai gratuit 14 jours"));
+    ui::text(list, fonts.display, heading, 310, 225, 44, theme.text);
+
+    std::string sub;
+    if (blocking)
+        sub = "Activez cette PS5 sur le portail ApazPlayer puis appuyez sur X pour actualiser.";
+    else if (license_.status == "trial")
+        sub = "Il reste " + std::to_string(license_.days_remaining) +
+              " jour(s) d'essai. Vous pouvez activer votre MAC des maintenant.";
+    else
+        sub = "Gerez votre licence et vos playlists M3U/Xtream a distance depuis le portail.";
+    ui::text(list, fonts.regular, sub, 310, 275, 25, theme.text_muted);
+
+    if (license_qr_size_ > 0)
+    {
+        const float cell = std::floor(380.0f / (license_qr_size_ + 8));
+        const float size = cell * (license_qr_size_ + 8);
+        const float left = 310.0f, top = 330.0f;
+        list.rounded_rect({left, top, size, size}, 12, Color::rgb(0xffffff));
+        for (int y = 0; y < license_qr_size_; ++y)
+            for (int x = 0; x < license_qr_size_; ++x)
+                if (license_qr_[static_cast<std::size_t>(y * license_qr_size_ + x)])
+                    list.rounded_rect({left + (x + 4) * cell, top + (y + 4) * cell, cell, cell}, 0,
+                                      Color::rgb(0x000000));
+    }
+
+    ui::text(list, fonts.semibold, "ADRESSE MAC", 755, 370, 24, theme.text_muted);
+    ui::text(list, fonts.mono,
+             license_.mac_address.empty() ? "Chargement..." : license_.mac_address, 755, 430, 50,
+             theme.text);
+
+    ui::text(list, fonts.semibold, "DEVICE KEY", 755, 505, 24, theme.text_muted);
+    ui::text(list, fonts.mono,
+             license_.device_key.empty() ? "------" : license_.device_key, 755, 575, 62,
+             tone::accent);
+
+    ui::text(list, fonts.regular,
+             "Portail : " + (license_.portal_url.empty()
+                                 ? std::string("https://panel.apazplayer.com/portal")
+                                 : license_.portal_url),
+             755, 650, 24, theme.text_muted);
+
+    if (license_.refreshing)
+        ui::text(list, fonts.semibold, "Verification de la licence en cours...", 755, 705, 24,
+                 tone::accent);
+    else if (!license_.error.empty())
+        ui::text(list, fonts.regular, license_.error, 755, 705, 24, Color::rgb(0xfb7185));
+
+    const ui::Hint hints_blocking[] = {{ui::Button::cross, "J'ai active - Actualiser"}};
+    const ui::Hint hints_trial[] = {{ui::Button::cross, "J'ai active - Actualiser"},
+                                    {ui::Button::circle, "Continuer l'essai"}};
+    ui::HintLayout layout;
+    layout.size = 34.0f;
+    layout.text_size = 24.0f;
+    layout.font = &fonts.semibold;
+    layout.cy = 855.0f;
+    if (blocking)
+        draw_hint_row(list, fonts, hints_blocking, 1, 310, 1200, layout);
+    else
+        draw_hint_row(list, fonts, hints_trial, 2, 310, 1200, layout);
 }
 
 void App::draw_pairing(ui::Canvas &canvas) const
@@ -702,6 +827,9 @@ void App::apply_settings()
     next.volume = static_cast<int>(form_.slider_value(kRowVolume));
     next.audio_normalization = form_.toggle_value(kRowAudioNormalization);
     next.audio_surround = form_.choice_index(kRowAudioOutput) == 1;
+    next.preferred_audio_language = form_.choice_index(kRowPreferredAudio);
+    next.preferred_subtitle_language = form_.choice_index(kRowPreferredSubtitle);
+    next.auto_next_episode = form_.toggle_value(kRowAutoNextEpisode);
     next.resolution = form_.choice_index(kRowResolution) == Settings::kFullHd ? Settings::kFullHd
                                                                               : Settings::kBest;
     next.diagnostics = form_.toggle_value(kRowDiagnostics);
@@ -926,6 +1054,11 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
             pairing_open_ = pair_requested_ = true;
             diag::event("pairing screen opened");
         }
+        else if (event == ui::Event::activated && form_.changed_id() == kRowLicense)
+        {
+            license_open_ = true;
+            platform::license_refresh();
+        }
         else if (event == ui::Event::activated && form_.changed_id() == kRowForgetPhones)
             forget_requested_ = true;
         else if (event == ui::Event::activated && form_.changed_id() >= kRowParentPin &&
@@ -1096,6 +1229,19 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
 
     // A newer version: offered when the app can install it itself, otherwise
     // only said.
+    if (platform::license_poll(&license_))
+    {
+        sync_license_qr();
+        if (license_.ready && (!license_.usable || license_.welcome_pending))
+            license_open_ = true;
+        else if (license_.ready && license_.status == "trial" && license_.days_remaining <= 3 &&
+                 !low_trial_shown_)
+        {
+            low_trial_shown_ = true;
+            license_open_ = true;
+        }
+    }
+
     platform::UpdateOffer offer;
     if (platform::update_take(&offer))
     {
@@ -1112,8 +1258,8 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
         else
         {
             announcements_.push(ui::StatusKind::info,
-                                "ProsperoTV " + offer.version + tr(" is available"),
-                                tr("Get it from prosperostore.net."), 10.0f);
+                                "ApazPlayer " + offer.version + tr(" is available"),
+                                tr("Get it from apazplayer.com."), 10.0f);
         }
     }
 
@@ -1165,6 +1311,19 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
                 stop_preview();
                 return;
             }
+        }
+    }
+    else if (license_open_)
+    {
+        if (input.is_pressed(Action::confirm))
+        {
+            platform::license_refresh();
+        }
+        else if (input.is_pressed(Action::back) && license_.usable)
+        {
+            license_open_ = false;
+            if (license_.welcome_pending)
+                platform::license_dismiss_welcome();
         }
     }
     else if (pairing_open_)
@@ -1318,6 +1477,15 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
 
 void App::draw_status(ui::Canvas &canvas) const
 {
+    if (license_.ready && license_.status == "trial")
+    {
+        const std::string badge = "Essai · " + std::to_string(std::max(0, license_.days_remaining)) + "j";
+        const Rect pill{1378.0f, kHeaderY - 17.0f, 152.0f, 34.0f};
+        canvas.list.bordered_rect(pill, 17.0f, tone::accent.with_alpha(0.14f), 1.5f,
+                                  tone::accent.with_alpha(0.55f));
+        ui::text(canvas.list, canvas.fonts.semibold, badge, pill.cx(), kHeaderY + 6.0f, 17.0f,
+                 tone::accent, gfx::Align::center);
+    }
     ui::text(canvas.list,canvas.fonts.mono,programme_time(platform::unix_time()),1615,kHeaderY+7,19,shared_.theme.text_muted,gfx::Align::right);
 }
 
@@ -1346,14 +1514,14 @@ void App::draw_header(ui::Canvas &canvas) const
 void App::handle_settings_home(const InputFrame &input,ui::Feedback &feedback)
 {
     if(input.nav==Direction::up)settings_focus_=std::max(0,settings_focus_-1);
-    if(input.nav==Direction::down)settings_focus_=std::min(7,settings_focus_+1);
+    if(input.nav==Direction::down)settings_focus_=std::min(8,settings_focus_+1);
     if(settings_focus_==0&&(input.nav==Direction::left||input.nav==Direction::right))
     {
         const int order[]={0,1,3,2,4};int at=0;
         for(int i=0;i<5;++i)if(order[i]==settings_theme_focus_)at=i;
         at=std::clamp(at+(input.nav==Direction::left?-1:1),0,4);settings_theme_focus_=order[at];
     }
-    if((input.is_pressed(Action::confirm)&&settings_focus_==7)||input.is_pressed(Action::north))
+    if((input.is_pressed(Action::confirm)&&settings_focus_==8)||input.is_pressed(Action::north))
     {
         language_choice_=0;for(int i=0;i<6;++i)if(kQuickLanguages[i]==shared_.settings.interface_language)language_choice_=i;
         language_open_=true;return;
@@ -1364,8 +1532,9 @@ void App::handle_settings_home(const InputFrame &input,ui::Feedback &feedback)
     if(settings_focus_==2)form_.set_toggle(kRowSounds,!shared_.settings.sounds);
     if(settings_focus_==3)form_.set_toggle(kRowLargeText,!shared_.settings.larger_text);
     if(settings_focus_==4){show_tab(kSources,true);return;}
-    if(settings_focus_==5){settings_advanced_=true;form_.enter();return;}
-    if(settings_focus_==6){show_tab(kAbout,true);return;}
+    if(settings_focus_==5){license_open_=true;platform::license_refresh();return;}
+    if(settings_focus_==6){settings_advanced_=true;form_.enter();return;}
+    if(settings_focus_==7){show_tab(kAbout,true);return;}
     apply_settings();feedback.play(audio::Cue::select);
 }
 
@@ -1429,16 +1598,26 @@ void App::draw_settings(ui::Canvas &canvas) const
             ui::text(draw,fonts.regular,labels[i],140,box.y+42,23,theme.text);
             ui::text(draw,fonts.semibold,values[i]?tr("Activé"):tr("Désactivé"),1137,box.y+42,22,values[i]?tone::accent:theme.text_muted,gfx::Align::right);
         }
-        ui::text(draw,fonts.semibold,tr("Lecture et application"),1240,664,28,theme.text);
-        const Rect advanced{1240,699,554,54},about{1240,767,554,54},language{1240,835,554,54};
-        draw.rounded_rect(advanced,9,settings_focus_==5?tone::accent:tone::panel_lit);
-        draw.rounded_rect(about,9,settings_focus_==6?tone::accent:tone::panel_lit);
-        ui::text(draw,fonts.semibold,tr("Paramètres avancés du lecteur"),1261,734,21,settings_focus_==5?tone::ink:theme.text);
-        ui::text(draw,fonts.semibold,tr("À propos d’ApazPlayer"),1261,802,22,settings_focus_==6?tone::ink:theme.text);
-        draw.bordered_rect(language,9,settings_focus_==7?tone::accent:tone::panel_lit,settings_focus_==7?2:0,theme.focus);
+        ui::text(draw,fonts.semibold,tr("Lecture et application"),1240,656,26,theme.text);
+        const Rect lic_btn{1240,676,554,48},advanced{1240,732,554,48},about{1240,788,554,48},language{1240,844,554,48};
+        std::string lic_label="Activation & Licence (QR / MAC)";
+        if(license_.ready)
+        {
+            if(license_.status=="active_lifetime")lic_label="Activation & Licence · Actif A vie";
+            else if(license_.status=="active_1y")lic_label="Activation & Licence · Actif 1 An";
+            else if(license_.status=="trial")lic_label="Activation & Licence · Essai "+std::to_string(std::max(0,license_.days_remaining))+"j";
+            else lic_label="Activation & Licence · Expiré";
+        }
+        draw.bordered_rect(lic_btn,9,settings_focus_==5?tone::accent:tone::accent.with_alpha(0.14f),1.5f,tone::accent.with_alpha(0.6f));
+        ui::text(draw,fonts.semibold,lic_label,1261,708,20,settings_focus_==5?tone::ink:tone::accent);
+        draw.rounded_rect(advanced,9,settings_focus_==6?tone::accent:tone::panel_lit);
+        draw.rounded_rect(about,9,settings_focus_==7?tone::accent:tone::panel_lit);
+        ui::text(draw,fonts.semibold,tr("Paramètres avancés du lecteur"),1261,764,20,settings_focus_==6?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,tr("À propos d’ApazPlayer"),1261,820,20,settings_focus_==7?tone::ink:theme.text);
+        draw.bordered_rect(language,9,settings_focus_==8?tone::accent:tone::panel_lit,settings_focus_==8?2:0,theme.focus);
         const std::string language_label=std::string(tr("Langue de l’interface"))+" · "+language_name(shared_.settings.interface_language);
         const auto &language_face=face_for(fonts,fonts.semibold,language_label);
-        ui::text(draw,language_face,language_face.font->fit(readable(language_face,language_label),21,510),1261,870,21,settings_focus_==7?tone::ink:theme.text);
+        ui::text(draw,language_face,language_face.font->fit(readable(language_face,language_label),20,510),1261,876,20,settings_focus_==8?tone::ink:theme.text);
         ui::text(draw,fonts.regular,"PS5 · "+version_+" · "+tr("Mises à jour manuelles"),1240,922,17,theme.text_muted);
         return;
     }
@@ -1890,6 +2069,8 @@ void App::draw(Frame &frame, bool themed) const
     }
     if (pairing_open_)
         draw_pairing(over);
+    if (license_open_)
+        draw_license(over);
     frame.glass = !frame.overlay.empty();
     if (intro_ >= 0.0f)
         draw_intro(over);

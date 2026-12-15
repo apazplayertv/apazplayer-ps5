@@ -4,9 +4,11 @@
 
 #include "tv/settings.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
-#include <algorithm>
+#include <string_view>
 
 namespace ptv
 {
@@ -60,6 +62,12 @@ Settings load_settings(const std::string &data_dir)
             settings.audio_normalization = value != 0;
         else if (std::sscanf(line, "audio_surround=%d", &value) == 1)
             settings.audio_surround = value == 1;
+        else if (std::sscanf(line, "preferred_audio_language=%d", &value) == 1)
+            settings.preferred_audio_language = value >= 0 && value <= 8 ? value : 0;
+        else if (std::sscanf(line, "preferred_subtitle_language=%d", &value) == 1)
+            settings.preferred_subtitle_language = value >= 0 && value <= 8 ? value : 0;
+        else if (std::sscanf(line, "auto_next_episode=%d", &value) == 1)
+            settings.auto_next_episode = value != 0;
         else if (std::sscanf(line, "resolution=%d", &value) == 1)
             settings.resolution = value == Settings::kFullHd ? Settings::kFullHd : Settings::kBest;
         else if (std::sscanf(line, "diagnostics=%d", &value) == 1)
@@ -87,6 +95,10 @@ bool save_settings(const std::string &data_dir, const Settings &settings)
     std::fprintf(file, "stats_line=%d\n", settings.stats_line ? 1 : 0);
     std::fprintf(file, "audio_normalization=%d\n", settings.audio_normalization ? 1 : 0);
     std::fprintf(file, "audio_surround=%d\n", settings.audio_surround ? 1 : 0);
+    std::fprintf(file, "preferred_audio_language=%d\npreferred_subtitle_language=%d\nauto_next_episode=%d\n",
+                 std::clamp(settings.preferred_audio_language, 0, 8),
+                 std::clamp(settings.preferred_subtitle_language, 0, 8),
+                 settings.auto_next_episode ? 1 : 0);
     std::fprintf(file, "interface_language=%d\n", std::clamp(settings.interface_language, 0, 9));
     std::fprintf(file, "theme=%d\nlarger_text=%d\nhigh_contrast=%d\nscreensaver_minutes=%d\n",
                  std::clamp(settings.theme, 0, 4), settings.larger_text ? 1 : 0,
@@ -111,6 +123,127 @@ bool save_settings(const std::string &data_dir, const Settings &settings)
         return false;
     }
     return true;
+}
+
+namespace
+{
+
+std::string lower_ascii(const char *text)
+{
+    std::string out;
+    if (!text)
+        return out;
+    for (const unsigned char *p = reinterpret_cast<const unsigned char *>(text); *p; ++p)
+        out.push_back(static_cast<char>(std::tolower(*p)));
+    return out;
+}
+
+bool has_word(std::string_view haystack, std::string_view word)
+{
+    std::size_t pos = 0;
+    while ((pos = haystack.find(word, pos)) != std::string_view::npos)
+    {
+        const bool left = pos == 0 || !std::isalnum(static_cast<unsigned char>(haystack[pos - 1]));
+        const std::size_t end = pos + word.size();
+        const bool right =
+            end == haystack.size() || !std::isalnum(static_cast<unsigned char>(haystack[end]));
+        if (left && right)
+            return true;
+        pos = end;
+    }
+    return false;
+}
+
+} // namespace
+
+std::string preferred_language_code(int preference, bool subtitle, const char *interface_lang)
+{
+    if (subtitle)
+    {
+        if (preference <= 0)
+            return {};
+        if (preference == 1)
+            return lower_ascii(interface_lang);
+    }
+    else
+    {
+        if (preference == 1)
+            return {};
+        if (preference <= 0)
+            return lower_ascii(interface_lang);
+    }
+    switch (preference)
+    {
+    case 2:
+        return "fr";
+    case 3:
+        return "en";
+    case 4:
+        return "es";
+    case 5:
+        return "de";
+    case 6:
+        return "it";
+    case 7:
+        return "pt";
+    case 8:
+        return "ar";
+    default:
+        return {};
+    }
+}
+
+bool track_matches_language(const char *language, const char *title, const std::string &target)
+{
+    if (target.empty())
+        return false;
+    const std::string lang = lower_ascii(language);
+    const std::string label = lower_ascii(title);
+    auto lang_is = [&](std::string_view code)
+    {
+        return lang == code || (lang.size() > code.size() && lang.compare(0, code.size(), code) == 0 &&
+                                (lang[code.size()] == '-' || lang[code.size()] == '_'));
+    };
+    if (target == "fr")
+        return lang_is("fr") || lang_is("fre") || lang_is("fra") ||
+               label.find("french") != std::string::npos ||
+               label.find("francais") != std::string::npos ||
+               label.find("fran\xc3\xa7" "ais") != std::string::npos ||
+               label.find("truefrench") != std::string::npos || has_word(label, "vf") ||
+               has_word(label, "vff") || has_word(label, "vfq") || has_word(label, "fr");
+    if (target == "en")
+        return lang_is("en") || lang_is("eng") || label.find("english") != std::string::npos ||
+               label.find("anglais") != std::string::npos || has_word(label, "en") ||
+               has_word(label, "eng");
+    if (target == "es")
+        return lang_is("es") || lang_is("spa") || lang_is("esp") ||
+               label.find("spanish") != std::string::npos ||
+               label.find("espanol") != std::string::npos ||
+               label.find("espa\xc3\xb1" "ol") != std::string::npos ||
+               label.find("castellano") != std::string::npos ||
+               label.find("latino") != std::string::npos;
+    if (target == "de")
+        return lang_is("de") || lang_is("deu") || lang_is("ger") ||
+               label.find("german") != std::string::npos ||
+               label.find("deutsch") != std::string::npos ||
+               label.find("allemand") != std::string::npos;
+    if (target == "it")
+        return lang_is("it") || lang_is("ita") || label.find("italian") != std::string::npos ||
+               label.find("italiano") != std::string::npos ||
+               label.find("italien") != std::string::npos;
+    if (target == "pt")
+        return lang_is("pt") || lang_is("por") || label.find("portug") != std::string::npos;
+    if (target == "nl")
+        return lang_is("nl") || lang_is("nld") || lang_is("dut") ||
+               label.find("dutch") != std::string::npos ||
+               label.find("nederlands") != std::string::npos;
+    if (target == "ar")
+        return lang_is("ar") || lang_is("ara") || label.find("arab") != std::string::npos ||
+               label.find("\xd8\xa7\xd9\x84\xd8\xb9\xd8\xb1\xd8\xa8") != std::string::npos;
+    if (target == "he")
+        return lang_is("he") || lang_is("heb") || lang_is("iw") ||
+               label.find("hebrew") != std::string::npos;
+    return lang_is(target);
 }
 
 } // namespace ptv

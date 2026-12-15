@@ -175,3 +175,70 @@ TEST(Fields, EachFieldKeepsItsOwnMomentAndLeavesSourceAndPaddingIntact)
                              height, width, 2),
               0);
 }
+
+TEST(Fields, DetectsDolbyVisionProfile5WithoutMisclassifyingHdr10OrSdr)
+{
+    auto make_rpu_nal = [](unsigned profile, unsigned full_range)
+    {
+        std::vector<std::uint8_t> nal = {0x00, 0x00, 0x00, 0x01, 0x7c, 0x01, 0x19};
+        std::uint64_t bits = 0;
+        unsigned count = 0;
+        auto push = [&](std::uint32_t value, unsigned width)
+        {
+            bits = (bits << width) | (value & ((UINT64_C(1) << width) - 1u));
+            count += width;
+        };
+        push(2u, 6u);          // rpu_type = 2
+        push(0x012u, 11u);     // rpu_format = 18
+        push(profile, 4u);     // vdr_rpu_profile
+        push(0u, 4u);          // vdr_rpu_level
+        push(1u, 1u);          // vdr_seq_info_present_flag
+        push(0u, 1u);          // chroma_resampling_explicit_filter_flag
+        push(0u, 2u);          // coef_data_type = fixed
+        push(0b000011000u, 9u); // ue(23) coef_log2_denom
+        push(1u, 2u);          // vdr_rpu_normalized_idc
+        push(full_range, 1u);  // bl_video_full_range_flag
+        push(0u, 7u);          // pad to byte boundary
+        const unsigned total_bytes = (count + 7u) / 8u;
+        bits <<= (total_bytes * 8u - count);
+        for (unsigned i = total_bytes; i-- > 0;)
+            nal.push_back(static_cast<std::uint8_t>((bits >> (i * 8u)) & 0xffu));
+        return nal;
+    };
+
+    auto load = [](const char *name)
+    {
+        std::ifstream file(std::string("build/media-tests/fixtures/color-") + name + ".hevc",
+                           std::ios::binary);
+        return std::vector<std::uint8_t>{std::istreambuf_iterator<char>(file), {}};
+    };
+
+    std::unique_ptr<iptv_field_parser_t, decltype(&iptv_field_parser_destroy)> parser(
+        iptv_field_parser_create(2), iptv_field_parser_destroy);
+    ASSERT_TRUE(parser);
+
+    auto dv5 = load("unknown");
+    ASSERT_FALSE(dv5.empty());
+    const auto rpu_p5 = make_rpu_nal(0u, 1u);
+    dv5.insert(dv5.end(), rpu_p5.begin(), rpu_p5.end());
+    const auto dv5_info = iptv_field_parse(parser.get(), dv5.data(), dv5.size());
+    EXPECT_TRUE(iptv_color_is_dovi_p5(dv5_info.color));
+    EXPECT_FALSE(iptv_color_is_hdr10(dv5_info.color));
+    EXPECT_FALSE(iptv_color_is_hlg(dv5_info.color));
+
+    // Profile 8.1 RPU on HDR10 must stay HDR10, not Profile 5.
+    auto dv8 = load("pq");
+    ASSERT_FALSE(dv8.empty());
+    const auto rpu_p8 = make_rpu_nal(1u, 0u);
+    dv8.insert(dv8.end(), rpu_p8.begin(), rpu_p8.end());
+    const auto dv8_info = iptv_field_parse(parser.get(), dv8.data(), dv8.size());
+    EXPECT_TRUE(iptv_color_is_hdr10(dv8_info.color));
+    EXPECT_FALSE(iptv_color_is_dovi_p5(dv8_info.color));
+
+    // New SDR sequence clears any previous DV5 state.
+    const auto sdr = load("sdr");
+    ASSERT_FALSE(sdr.empty());
+    const auto sdr_info = iptv_field_parse(parser.get(), sdr.data(), sdr.size());
+    EXPECT_FALSE(iptv_color_is_dovi_p5(sdr_info.color));
+    EXPECT_FALSE(iptv_color_is_hdr10(sdr_info.color));
+}

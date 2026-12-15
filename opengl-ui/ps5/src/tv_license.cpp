@@ -1,0 +1,322 @@
+// ApazPlayer PS5 - 14-day trial & MAC/Device Key activation over libcurl.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "tv_license.hpp"
+
+#include "tv/platform.hpp"
+#include "tv_paths.h"
+#include "update_kit/console_curl.h"
+
+#include <curl/curl.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <mutex>
+#include <string>
+
+namespace
+{
+
+constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
+constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
+constexpr std::size_t kStackBytes = 1024u * 1024u;
+
+std::mutex g_lock;
+ptv::platform::LicenseState g_state;
+bool g_started = false;
+bool g_worker_busy = false;
+
+std::string read_small_file(const std::string &path)
+{
+    std::FILE *f = std::fopen(path.c_str(), "rb");
+    if (!f)
+        return {};
+    std::string out;
+    char buf[1024];
+    std::size_t n = 0;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0 && out.size() < 65536)
+        out.append(buf, n);
+    std::fclose(f);
+    return out;
+}
+
+void write_small_file(const std::string &path, const std::string &content)
+{
+    const std::string tmp = path + ".tmp";
+    std::FILE *f = std::fopen(tmp.c_str(), "wb");
+    if (!f)
+        return;
+    std::fwrite(content.data(), 1, content.size(), f);
+    std::fclose(f);
+    std::rename(tmp.c_str(), path.c_str());
+}
+
+std::string ensure_fingerprint()
+{
+    const std::string path = tv_data_file("license_seed.txt");
+    std::string seed = read_small_file(path);
+    while (!seed.empty() && (seed.back() == '\n' || seed.back() == '\r' || seed.back() == ' '))
+        seed.pop_back();
+    if (seed.size() >= 16)
+        return seed;
+
+    // Generate a stable console-local pseudo-random hex fingerprint (persisted in app data).
+    std::uint64_t a = ptv::platform::unix_time() ^ (ptv::platform::monotonic_us() << 13);
+    std::uint64_t b = reinterpret_cast<std::uintptr_t>(&g_state) ^ 0x9e3779b97f4a7c15ULL;
+    auto mix = [](std::uint64_t x) {
+        x ^= x >> 30;
+        x *= 0xbf58476d1ce4e5b9ULL;
+        x ^= x >> 27;
+        x *= 0x94d049bb133111ebULL;
+        return x ^ (x >> 31);
+    };
+    a = mix(a);
+    b = mix(b ^ a);
+    char hex[48];
+    std::snprintf(hex, sizeof(hex), "ps5-%016llx%016llx",
+                  static_cast<unsigned long long>(a), static_cast<unsigned long long>(b));
+    seed = hex;
+    write_small_file(path, seed);
+    return seed;
+}
+
+std::string json_get_string(const std::string &json, const char *key)
+{
+    const std::string needle = std::string("\"") + key + "\"";
+    std::size_t pos = json.find(needle);
+    if (pos == std::string::npos)
+        return {};
+    pos = json.find(':', pos + needle.size());
+    if (pos == std::string::npos)
+        return {};
+    pos = json.find('"', pos + 1);
+    if (pos == std::string::npos)
+        return {};
+    ++pos;
+    std::string out;
+    while (pos < json.size() && json[pos] != '"')
+    {
+        if (json[pos] == '\\' && pos + 1 < json.size())
+        {
+            ++pos;
+            out.push_back(json[pos]);
+        }
+        else
+        {
+            out.push_back(json[pos]);
+        }
+        ++pos;
+    }
+    return out;
+}
+
+bool json_get_bool(const std::string &json, const char *key, bool fallback)
+{
+    const std::string needle = std::string("\"") + key + "\"";
+    std::size_t pos = json.find(needle);
+    if (pos == std::string::npos)
+        return fallback;
+    pos = json.find(':', pos + needle.size());
+    if (pos == std::string::npos)
+        return fallback;
+    ++pos;
+    while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t'))
+        ++pos;
+    if (json.compare(pos, 4, "true") == 0)
+        return true;
+    if (json.compare(pos, 5, "false") == 0)
+        return false;
+    return fallback;
+}
+
+int json_get_int(const std::string &json, const char *key, int fallback)
+{
+    const std::string needle = std::string("\"") + key + "\"";
+    std::size_t pos = json.find(needle);
+    if (pos == std::string::npos)
+        return fallback;
+    pos = json.find(':', pos + needle.size());
+    if (pos == std::string::npos)
+        return fallback;
+    ++pos;
+    while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t'))
+        ++pos;
+    if (pos >= json.size() || (json[pos] != '-' && (json[pos] < '0' || json[pos] > '9')))
+        return fallback;
+    return std::atoi(json.c_str() + pos);
+}
+
+std::size_t curl_write_cb(char *ptr, std::size_t size, std::size_t nmemb, void *userdata)
+{
+    auto *out = static_cast<std::string *>(userdata);
+    const std::size_t total = size * nmemb;
+    if (out->size() + total > 65536)
+        return 0;
+    out->append(ptr, total);
+    return total;
+}
+
+bool parse_handshake_into(const std::string &body, ptv::platform::LicenseState *out)
+{
+    const std::string mac = json_get_string(body, "mac_address");
+    if (mac.empty())
+        return false;
+    out->active = true;
+    out->ready = true;
+    out->refreshing = false;
+    out->mac_address = mac;
+    out->device_key = json_get_string(body, "device_key");
+    out->portal_url = json_get_string(body, "portal_url");
+    if (out->portal_url.empty())
+        out->portal_url = kDefaultPortalUrl;
+    out->qr_url = json_get_string(body, "qr_url");
+    out->status = json_get_string(body, "status");
+    if (out->status.empty())
+        out->status = "trial";
+    out->usable = json_get_bool(body, "usable", true);
+    out->days_remaining = json_get_int(body, "days_remaining", 30);
+    out->error.clear();
+
+    const std::string welcomed = read_small_file(tv_data_file("license_welcomed.txt"));
+    out->welcome_pending = (out->status == "trial" && welcomed.find(mac) == std::string::npos);
+    return true;
+}
+
+void *handshake_worker(void *)
+{
+    const std::string fp = ensure_fingerprint();
+    const std::string cache_path = tv_data_file("license_cache.json");
+    const std::string cached = read_small_file(cache_path);
+    const std::string req_body =
+        std::string("{\"app_id\":\"apazplayer\",\"hardware_fingerprint\":\"") + fp +
+        "\",\"platform\":\"ps5\",\"app_version\":\"0.9.1\"}";
+
+    std::string response;
+    long http_code = 0;
+    CURL *easy = curl_easy_init();
+    if (easy)
+    {
+        console_curl_setup(easy);
+        struct curl_slist *headers = nullptr;
+        headers = curl_slist_append(headers, "Content-Type: application/json");
+        headers = curl_slist_append(headers, "Accept: application/json");
+        curl_easy_setopt(easy, CURLOPT_URL, kPanelHandshakeUrl);
+        curl_easy_setopt(easy, CURLOPT_POST, 1L);
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDS, req_body.c_str());
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(req_body.size()));
+        curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(easy, CURLOPT_USERAGENT, "ApazPlayer/0.9.1 PS5");
+        curl_easy_setopt(easy, CURLOPT_TIMEOUT, 15L);
+        curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 10L);
+        curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
+        curl_easy_setopt(easy, CURLOPT_WRITEDATA, &response);
+        const CURLcode rc = curl_easy_perform(easy);
+        if (rc == CURLE_OK)
+            curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &http_code);
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(easy);
+    }
+
+    ptv::platform::LicenseState next;
+    bool ok = false;
+    if (http_code >= 200 && http_code < 300)
+    {
+        ok = parse_handshake_into(response, &next);
+        if (ok)
+            write_small_file(cache_path, response);
+    }
+    if (!ok && !cached.empty())
+    {
+        ok = parse_handshake_into(cached, &next);
+    }
+    if (!ok)
+    {
+        next.active = true;
+        next.ready = true;
+        next.refreshing = false;
+        next.usable = true; // Ne pas bloquer sans réseau si jamais enregistré auparavant
+        next.status = "offline";
+        next.portal_url = kDefaultPortalUrl;
+        next.error = "Serveur d'activation temporairement injoignable.";
+    }
+
+    const std::lock_guard<std::mutex> guard(g_lock);
+    g_state = next;
+    g_worker_busy = false;
+    return nullptr;
+}
+
+void spawn_worker()
+{
+    void *t = ptv::platform::thread_start(handshake_worker, nullptr, kStackBytes, "apaz_license");
+    if (t)
+        ptv::platform::thread_detach(t);
+    else
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        g_worker_busy = false;
+    }
+}
+
+} // namespace
+
+namespace tv
+{
+
+void start_license_check()
+{
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        if (g_started)
+            return;
+        g_started = true;
+        g_worker_busy = true;
+        g_state.active = true;
+        g_state.refreshing = true;
+    }
+    spawn_worker();
+}
+
+} // namespace tv
+
+namespace ptv::platform
+{
+
+bool license_poll(LicenseState *state)
+{
+    const std::lock_guard<std::mutex> guard(g_lock);
+    if (!g_state.active)
+        return false;
+    if (state)
+        *state = g_state;
+    return true;
+}
+
+void license_refresh()
+{
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        if (g_worker_busy)
+            return;
+        g_worker_busy = true;
+        g_state.refreshing = true;
+    }
+    spawn_worker();
+}
+
+void license_dismiss_welcome()
+{
+    std::string mac;
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        g_state.welcome_pending = false;
+        mac = g_state.mac_address;
+    }
+    if (!mac.empty())
+        write_small_file(tv_data_file("license_welcomed.txt"), mac);
+}
+
+} // namespace ptv::platform

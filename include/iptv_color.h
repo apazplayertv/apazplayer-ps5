@@ -6,11 +6,13 @@
 
 typedef struct iptv_hdr_metadata
 {
-    uint32_t flags;           /* 1: mastering display, 2: content light levels. */
+    uint32_t flags;           /* 1: mastering display, 2: content light levels, 4: Dolby Vision P5. */
     uint16_t primaries[3][2]; /* RGB order, in units of 1/50000. */
     uint16_t white[2];
     uint32_t min_luminance, max_luminance; /* Units of 1/10000 cd/m2. */
     uint16_t max_cll, max_fall;            /* cd/m2; zero means unknown. */
+    float dovi_offset[3];                  /* DV5 I/P/T reshaping y = offset + scale * x. */
+    float dovi_scale[3];
 } iptv_hdr_metadata_t;
 
 typedef struct iptv_color_info
@@ -30,6 +32,11 @@ static inline int iptv_color_is_hdr10(iptv_color_info_t color)
 static inline int iptv_color_is_hlg(iptv_color_info_t color)
 {
     return color.primaries == 9 && color.transfer == 18 && color.matrix == 9 && color.range == 1;
+}
+
+static inline int iptv_color_is_dovi_p5(iptv_color_info_t color)
+{
+    return (color.hdr.flags & 4u) != 0 && !iptv_color_is_hdr10(color) && !iptv_color_is_hlg(color);
 }
 
 #ifdef __cplusplus

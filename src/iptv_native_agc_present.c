@@ -24,7 +24,8 @@
 #define BASE_FRAMEBUFFER_BYTES 0xa00000u
 #define FOUR_K_FRAMEBUFFER_BYTES 0x2000000u
 #define FRAMEBUFFER_ALIGNMENT 0x200000u
-#define SHADER_MEMORY_BYTES 0x10000u
+#define SHADER_MEMORY_BYTES 0x14000u
+#define FULL_RESOURCES_OFFSET 0x10000u
 /* The black picture painted under a picture that does not fill the screen, at the end of the
  * shader memory. Its rows are 256 samples: the GPU reads a linear texture with its row pitch
  * rounded up to 256 bytes, so narrower rows would be read wrongly. */
@@ -191,7 +192,9 @@ typedef struct iptv_native_agc_presenter
     uint8_t main10;
     uint8_t hdr;
     uint8_t hdr_unavailable;
-    uint8_t source_transfer; /* 0: SDR, 1: PQ, 2: HLG. Also selects OSD encoding. */
+    uint8_t source_transfer; /* 0: SDR, 1: PQ, 2: HLG, 3: DV5. Also selects OSD encoding. */
+    float dovi_offset[3];
+    float dovi_scale[3];
     uint8_t report_color;
     uint8_t report_output;
     void *overlay_surface;
@@ -786,7 +789,7 @@ static int copy_asset(void *destination, size_t capacity, const uint8_t *start, 
     return 0;
 }
 
-static int prepare_resources(uint8_t *resources, int main10)
+static int prepare_resources(uint8_t *resources, int main10, int full_range)
 {
     uint32_t *header = (uint32_t *)resources;
     uint32_t table_offsets[2] = {header[1], header[3]};
@@ -802,14 +805,19 @@ static int prepare_resources(uint8_t *resources, int main10)
         return -1;
 
     /* VideoDec2 Main10 samples occupy the low ten bits of each 16-bit word;
-     * keep
-     * ProsperoLight's 10-bit normalization for that texture path. */
+     * keep ProsperoLight's 10-bit normalization for that texture path. */
     if (!main10)
     {
         limited_offset[0] = limited_offset[1] = limited_offset[2] = 0x3d808081u;
         limited_scale[0] = 0x3f950a85u;
         limited_scale[1] = limited_scale[2] = 0x3f91b6dbu;
         sample_scale[0] = 0x3f800000u;
+    }
+    else if (full_range)
+    {
+        /* Full-range 10-bit (0..1023) for Dolby Vision Profile 5 IPTPQc2. */
+        limited_offset[0] = limited_offset[1] = limited_offset[2] = 0u;
+        limited_scale[0] = limited_scale[1] = limited_scale[2] = 0x3f800000u;
     }
 
     for (uint32_t table = 0; table < 2; ++table)
@@ -981,7 +989,17 @@ static int render_frame(int video, int buffer_index, void *target, uint8_t *memo
 
     memcpy(geometry_cb, geometry_constants, sizeof(geometry_constants));
     memcpy(pixel_cb, pixel_constants, sizeof(pixel_constants));
-    if (presenter.source_transfer)
+    if (presenter.source_transfer == 3u)
+    {
+        /* Dolby Vision Profile 5 (IPTPQc2 -> PQ LMS): v2=S', v1=M', v0=L'. */
+        ((uint32_t *)pixel_cb)[4] = float_bits(0.032615f);
+        ((uint32_t *)pixel_cb)[5] = float_bits(-0.113876f);
+        ((uint32_t *)pixel_cb)[6] = float_bits(0.097569f);
+        ((uint32_t *)pixel_cb)[8] = float_bits(-0.676887f);
+        ((uint32_t *)pixel_cb)[9] = float_bits(0.133217f);
+        ((uint32_t *)pixel_cb)[10] = float_bits(0.205226f);
+    }
+    else if (presenter.source_transfer)
     {
         // Preserve PQ after limited-range BT.2020 non-constant-luminance conversion.
         ((uint32_t *)pixel_cb)[4] = float_bits(1.8814f);
@@ -990,9 +1008,10 @@ static int render_frame(int video, int buffer_index, void *target, uint8_t *memo
         ((uint32_t *)pixel_cb)[10] = float_bits(1.4746f);
     }
     /* s55 is the unused fourth matrix constant in the existing pixel shader. */
-    ((uint32_t *)pixel_cb)[3] = presenter.source_transfer == 2 ? (presenter.hdr ? 2u : 3u)
-                                : presenter.source_transfer    ? (presenter.hdr ? 4u : 1u)
-                                                               : 0u;
+    ((uint32_t *)pixel_cb)[3] = presenter.source_transfer == 3u   ? (presenter.hdr ? 5u : 6u)
+                                : presenter.source_transfer == 2u ? (presenter.hdr ? 2u : 3u)
+                                : presenter.source_transfer       ? (presenter.hdr ? 4u : 1u)
+                                                                  : 0u;
     ((uint32_t *)pixel_cb)[12] = float_bits((float)visible_width);
     ((uint32_t *)pixel_cb)[13] = float_bits((float)visible_height);
     ((uint32_t *)pixel_cb)[14] = pitch;
@@ -1066,7 +1085,8 @@ static int render_frame(int video, int buffer_index, void *target, uint8_t *memo
             memset(black + black_y, 128, black_uv);
         }
         uint8_t *black_cb = memory + 0xd200;
-        memcpy(black_cb, pixel_cb, 64);
+        memcpy(black_cb, presenter.source_transfer == 3u ? (const void *)pixel_constants : pixel_cb,
+               64);
         ((uint32_t *)black_cb)[12] = float_bits((float)BLACK_WIDTH);
         ((uint32_t *)black_cb)[13] = float_bits((float)BLACK_HEIGHT);
         ((uint32_t *)black_cb)[14] = BLACK_WIDTH;
@@ -1092,7 +1112,22 @@ static int render_frame(int video, int buffer_index, void *target, uint8_t *memo
         sceAgcDcbDrawIndexAuto(&command, 4, 2);
         sceAgcDcbSetCxRegistersIndirect(&command, viewports + 4, 4);
     }
-    bind_pixel_source(&command, resources, source, y_bytes, uv_bytes, pixel_cb, visible_width,
+    uint8_t *video_resources = resources;
+    if (presenter.main10 && presenter.source_transfer == 3u)
+    {
+        video_resources = memory + FULL_RESOURCES_OFFSET;
+        uint32_t *dv_offset = (uint32_t *)(video_resources + 0x500);
+        uint32_t *dv_scale = (uint32_t *)(video_resources + 0x600);
+        for (unsigned c = 0; c < 3u; ++c)
+        {
+            const float c1 = presenter.dovi_scale[c] > 0.005f ? presenter.dovi_scale[c] : 1.0f;
+            const float c0 = presenter.dovi_scale[c] > 0.005f ? presenter.dovi_offset[c] : 0.0f;
+            /* Prologue computes clamp(dv_scale * (x - dv_offset), 0, 1) = c0 + c1 * x. */
+            dv_offset[c] = float_bits(-c0 / c1);
+            dv_scale[c] = float_bits(c1);
+        }
+    }
+    bind_pixel_source(&command, video_resources, source, y_bytes, uv_bytes, pixel_cb, visible_width,
                       visible_height, presenter.main10);
     sceAgcDcbDrawIndexAuto(&command, 4, 2);
 
@@ -1307,7 +1342,11 @@ static int32_t initialize_presenter(const void *source, size_t source_bytes, uin
                    main10 ? iptv_agc_main10_code_end : iptv_agc_pixel_code_end) != 0 ||
         copy_asset(presenter.shader_memory + 0xc000, 0x1000, iptv_agc_resources_start,
                    iptv_agc_resources_end) != 0 ||
-        prepare_resources(presenter.shader_memory + 0xc000, main10) != 0)
+        prepare_resources(presenter.shader_memory + 0xc000, main10, 0) != 0 ||
+        (main10 &&
+         (copy_asset(presenter.shader_memory + FULL_RESOURCES_OFFSET, 0x1000,
+                     iptv_agc_resources_start, iptv_agc_resources_end) != 0 ||
+          prepare_resources(presenter.shader_memory + FULL_RESOURCES_OFFSET, 1, 1) != 0)))
     {
         result = -3;
         goto fail;
@@ -1713,16 +1752,25 @@ static int32_t present_nv12(const void *source, size_t source_bytes, uint32_t pi
             return result;
     }
 
-    const unsigned transfer = bit_depth == 10 && overlay ? iptv_color_is_hlg(overlay->color) ? 2u
-                                                           : iptv_color_is_hdr10(overlay->color)
-                                                               ? 1u
-                                                               : 0u
-                                                         : 0u;
+    const unsigned transfer = bit_depth == 10 && overlay
+                                  ? iptv_color_is_hlg(overlay->color)       ? 2u
+                                    : iptv_color_is_hdr10(overlay->color)   ? 1u
+                                    : iptv_color_is_dovi_p5(overlay->color) ? 3u
+                                                                            : 0u
+                                  : 0u;
     if (presenter.source_transfer != transfer)
-        fprintf(stderr, "[TV] color source transfer=%u (0=SDR,1=PQ,2=HLG)\n", transfer);
+        fprintf(stderr, "[TV] color source transfer=%u (0=SDR,1=PQ,2=HLG,3=DV5)\n", transfer);
     if (presenter.source_transfer != transfer || presenter.frame_number == 0)
         presenter.report_color = 1;
     presenter.source_transfer = (uint8_t)transfer;
+    if (transfer == 3u && overlay)
+    {
+        for (unsigned c = 0; c < 3u; ++c)
+        {
+            presenter.dovi_offset[c] = overlay->color.hdr.dovi_offset[c];
+            presenter.dovi_scale[c] = overlay->color.hdr.dovi_scale[c];
+        }
+    }
     result = switch_output(transfer != 0);
     if (result)
         return result;
@@ -1746,10 +1794,12 @@ static int32_t present_nv12(const void *source, size_t source_bytes, uint32_t pi
     }
     if (overlay)
     {
+        const int osd_transfer =
+            presenter.source_transfer == 2u ? 2 : (presenter.source_transfer ? 1 : 0);
         const int osd_visible =
             draw_osd &&
             draw_osd(osd_context, NULL, 0, pitch, surface_height, visible_width, visible_height,
-                     bit_depth, overlay->pts_us, presenter.source_transfer, buffering_overlay);
+                     bit_depth, overlay->pts_us, osd_transfer, buffering_overlay);
         if (overlay->field || overlay->cpu_written || osd_visible ||
             iptv_native_agc_overlay_enabled() || (!draw_osd && overlay->show_controls))
         {
@@ -1776,7 +1826,7 @@ static int32_t present_nv12(const void *source, size_t source_bytes, uint32_t pi
             if (osd_visible && draw_osd)
                 (void)draw_osd(osd_context, presenter.overlay_surface, source_bytes, pitch,
                                surface_height, visible_width, visible_height, bit_depth,
-                               overlay->pts_us, presenter.source_transfer, buffering_overlay);
+                               overlay->pts_us, osd_transfer, buffering_overlay);
             flush_gpu_data(source, yuv_bytes);
         }
     }
