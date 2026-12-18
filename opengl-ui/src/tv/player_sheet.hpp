@@ -75,8 +75,11 @@ struct ControlsModel
     std::string title, line, detail;
     std::string chip; // "Paused", "Live", "2x" ...
     bool chip_lit = false;
+    bool paused = false;
+    bool live = false;
     int progress = -1; // 0..1000 along the timeline, -1 for none
-    std::string elapsed, total;
+    int seek_origin = -1; // 0..1000 origin position while seeking, -1 when not seeking
+    std::string elapsed, total, remaining;
     std::vector<Hint> hints;
     bool operator==(const ControlsModel &) const = default;
 };

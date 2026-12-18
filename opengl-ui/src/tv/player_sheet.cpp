@@ -407,16 +407,19 @@ bool PlayerSheet::paint_controls(const ControlsModel &model, iptv::SubtitleCue &
     if (model.progress >= 0)
         height += 58.0f;
     if (!model.hints.empty())
-        height += 62.0f;
+        height += 64.0f;
     height += pad * 0.6f;
     const float top = kHeight - 40.0f - height;
     const Rect panel{left, top, width, height};
 
     frame_.reset();
     gfx::DrawList &list = frame_.scene;
-    list.shadow(panel, theme_.radius_card, 28.0f, theme_.shadow.with_alpha(0.5f));
-    list.bordered_rect(panel, theme_.radius_card, theme_.surface, 1.0f,
-                       theme_.outline.with_alpha(0.35f));
+    list.shadow(panel, theme_.radius_card, 32.0f, theme_.shadow.with_alpha(0.58f));
+    list.bordered_rect(panel, theme_.radius_card, theme_.surface, 1.25f,
+                       theme_.outline.with_alpha(0.42f));
+    // Subtle top accent sheen along the cinema card edge.
+    list.rounded_rect({panel.x + 28.0f, panel.y + 1.0f, panel.w - 56.0f, 2.0f}, 1.0f,
+                      theme_.accent.with_alpha(0.32f));
     const float x = left + pad, right = left + width - pad;
     float y = top + pad + title_size * 0.8f;
     // The chip at the right of the title: what the picture is doing.
@@ -426,12 +429,25 @@ bool PlayerSheet::paint_controls(const ControlsModel &model, iptv::SubtitleCue &
         const auto &face = face_for(fonts_, fonts_.semibold, model.chip);
         const std::string text = readable(face, model.chip);
         const float size = 23.0f;
-        const float w = face.font->measure(text, size) + 36.0f;
-        const Rect chip{right - w, y - title_size * 0.62f, w, 40.0f};
-        list.rounded_rect(chip, 20.0f,
-                          model.chip_lit ? theme_.accent : theme_.surface_high.with_alpha(0.9f));
-        ui::text(list, face, text, chip.cx(), baseline_for(chip.cy(), size), size,
-                 model.chip_lit ? tone::ink : theme_.text, gfx::Align::center);
+        const bool show_live_dot = model.live && model.chip_lit;
+        const float dot_space = show_live_dot ? 22.0f : 0.0f;
+        const float w = face.font->measure(text, size) + 40.0f + dot_space;
+        const Rect chip{right - w, y - title_size * 0.64f, w, 42.0f};
+        if (show_live_dot)
+        {
+            list.bordered_rect(chip, 21.0f, theme_.surface_high.with_alpha(0.95f), 1.5f,
+                               Color::rgb(0xff4d5e, 0.85f));
+            list.circle(chip.x + 20.0f, chip.cy(), 5.5f, Color::rgb(0xff4d5e));
+            ui::text(list, face, text, chip.x + 34.0f, baseline_for(chip.cy(), size), size,
+                     theme_.text);
+        }
+        else
+        {
+            list.rounded_rect(chip, 21.0f,
+                              model.chip_lit ? theme_.accent : theme_.surface_high.with_alpha(0.92f));
+            ui::text(list, face, text, chip.cx(), baseline_for(chip.cy(), size), size,
+                     model.chip_lit ? tone::ink : theme_.text, gfx::Align::center);
+        }
         chip_left = chip.x - 24.0f;
     }
     {
@@ -453,37 +469,76 @@ bool PlayerSheet::paint_controls(const ControlsModel &model, iptv::SubtitleCue &
         line(model.detail, detail_size, theme_.text_muted);
     if (model.progress >= 0)
     {
-        // The timeline: elapsed at the left, the length at the right, the bar between.
+        // Cinema timeline: circular Play/Pause badge, elapsed, sleek glowing bar, remaining/total.
         y += 58.0f;
         const float size = 24.0f;
         const float cy = y - size * 0.35f;
         const auto &face = fonts_.mono.font ? fonts_.mono : fonts_.regular;
+
+        // Compact circular Play / Pause badge on the left of the timeline.
+        const float badge_r = 20.0f;
+        const float badge_cx = x + badge_r;
+        list.circle(badge_cx, cy, badge_r + 4.0f, theme_.accent.with_alpha(0.20f));
+        list.circle(badge_cx, cy, badge_r, theme_.accent);
+        if (model.paused)
+        {
+            // Two crisp pause bars when paused (or play triangle approximation via stepped bars).
+            list.rounded_rect({badge_cx - 6.0f, cy - 8.0f, 4.5f, 16.0f}, 2.0f, tone::ink);
+            list.rounded_rect({badge_cx + 1.5f, cy - 8.0f, 4.5f, 16.0f}, 2.0f, tone::ink);
+        }
+        else
+        {
+            // Clean geometric play glyph (stepped right-pointing arrow in dark ink).
+            list.rounded_rect({badge_cx - 5.0f, cy - 7.5f, 4.0f, 15.0f}, 1.5f, tone::ink);
+            list.rounded_rect({badge_cx - 1.5f, cy - 5.0f, 4.0f, 10.0f}, 1.5f, tone::ink);
+            list.rounded_rect({badge_cx + 2.0f, cy - 2.5f, 4.0f, 5.0f}, 1.5f, tone::ink);
+        }
+
+        const float time_x = x + badge_r * 2.0f + 20.0f;
+        const std::string right_time =
+            !model.remaining.empty() && !model.total.empty()
+                ? (model.remaining + "  /  " + model.total)
+                : model.total;
         const float elapsed = face.font->measure(model.elapsed, size);
-        const float total = face.font->measure(model.total, size);
-        ui::text(list, face, model.elapsed, x, y, size, theme_.text);
-        ui::text(list, face, model.total, right, y, size, theme_.text_muted, gfx::Align::right);
-        const float bar_left = x + elapsed + 28.0f, bar_right = right - total - 28.0f;
+        const float total = face.font->measure(right_time, size);
+        ui::text(list, face, model.elapsed, time_x, y, size, theme_.text);
+        ui::text(list, face, right_time, right, y, size, theme_.text_muted, gfx::Align::right);
+        const float bar_left = time_x + elapsed + 26.0f, bar_right = right - total - 26.0f;
         if (bar_right > bar_left)
         {
-            const Rect track{bar_left, cy - 4.0f, bar_right - bar_left, 8.0f};
-            list.rounded_rect(track, 4.0f, theme_.surface_high);
+            const Rect track{bar_left, cy - 5.0f, bar_right - bar_left, 10.0f};
+            list.rounded_rect(track, 5.0f, theme_.surface_high.with_alpha(0.85f));
             const float at =
                 bar_left + track.w * static_cast<float>(std::min(model.progress, 1000)) / 1000.0f;
+            if (model.seek_origin >= 0)
+            {
+                const float orig = bar_left +
+                                   track.w * static_cast<float>(std::min(model.seek_origin, 1000)) /
+                                       1000.0f;
+                const float lo = std::min(orig, at), hi = std::max(orig, at);
+                if (hi > lo)
+                    list.rounded_rect({lo, track.y, hi - lo, track.h}, 5.0f,
+                                      theme_.text.with_alpha(0.35f));
+            }
             if (at > bar_left)
-                list.rounded_rect({bar_left, track.y, at - bar_left, track.h}, 4.0f, theme_.accent);
-            list.circle(at, cy, 12.0f, theme_.accent);
+                list.rounded_rect({bar_left, track.y, at - bar_left, track.h}, 5.0f, theme_.accent);
+            list.circle(at, cy, 17.0f, theme_.accent.with_alpha(0.26f));
+            list.circle(at, cy, 11.0f, theme_.accent);
             list.circle(at, cy, 5.0f, tone::cream);
         }
     }
     if (!model.hints.empty())
     {
+        // Subtle separator line above the DualSense button hints.
+        list.rounded_rect({x, y + 18.0f, right - x, 1.0f}, 0.5f,
+                          theme_.outline.with_alpha(0.28f));
         std::vector<ui::Hint> hints;
         for (const auto &hint : model.hints)
             hints.push_back({hint.button, hint.label.c_str(), hint.second});
         ui::HintLayout layout;
         layout.size = 34.0f;
         layout.text_size = 23.0f;
-        layout.cy = y + 52.0f;
+        layout.cy = y + 54.0f;
         layout.item_gap = 34.0f;
         ui::draw_hints(list, fonts_, ui::GlyphStyle::dark(), hints.data(),
                        static_cast<int>(hints.size()), interface_rtl() ? right : x, interface_rtl(),

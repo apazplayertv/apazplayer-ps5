@@ -1200,9 +1200,12 @@ ControlsModel PlaybackOsd::controls_model() const
                      : percent != 100 ? speed_text(percent)
                                       : "";
         model.chip_lit = !buffering_ && !media_.paused;
+        model.paused = media_.paused;
         const auto position = seek_position();
         model.elapsed = clock_text(position);
         model.total = media_.duration_us ? clock_text(media_.duration_us) : tr("Unknown duration");
+        if (media_.duration_us && media_.duration_us >= position)
+            model.remaining = "-" + clock_text(media_.duration_us - position);
         model.progress = media_.duration_us
                              ? static_cast<int>(1000 * std::min(position, media_.duration_us) /
                                                 media_.duration_us)
@@ -1214,6 +1217,9 @@ ControlsModel PlaybackOsd::controls_model() const
             model.chip = (position >= from ? "+" : "-") +
                          clock_text(position >= from ? position - from : from - position);
             model.chip_lit = true;
+            if (media_.duration_us)
+                model.seek_origin =
+                    static_cast<int>(1000 * std::min(from, media_.duration_us) / media_.duration_us);
         }
         hint(Button::cross, media_.paused ? "Resume" : "Pause");
         if (media_.seekable)
@@ -1226,12 +1232,15 @@ ControlsModel PlaybackOsd::controls_model() const
     }
     if (live_)
     {
+        model.live = true;
         model.detail = next_;
         if (history_.available)
         {
             const auto seconds = history_.last_us > history_.position_us
                                      ? (history_.last_us - history_.position_us) / 1000000
                                      : 0;
+            model.paused = history_.paused;
+            model.live = !history_.paused && seconds <= 3;
             model.chip = history_.paused ? tr("Paused") : seconds <= 3 ? tr("Live") : tr("Replay");
             model.chip_lit = !history_.paused && seconds <= 3;
             if (seconds > 3)
