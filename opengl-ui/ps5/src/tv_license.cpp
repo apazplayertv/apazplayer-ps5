@@ -25,8 +25,8 @@ namespace
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.8";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.8 PS5";
+constexpr const char *kAppVersion = "1.0.9";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.9 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 
 std::mutex g_lock;
@@ -176,6 +176,7 @@ bool parse_handshake_into(const std::string &body, ptv::platform::LicenseState *
     out->refreshing = false;
     out->mac_address = mac;
     out->device_key = json_get_string(body, "device_key");
+    out->member_code = json_get_string(body, "member_code");
     out->portal_url = json_get_string(body, "portal_url");
     if (out->portal_url.empty())
         out->portal_url = kDefaultPortalUrl;

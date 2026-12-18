@@ -1769,16 +1769,16 @@ void App::draw_about(ui::Canvas &canvas) const
                         qrcodegen_getModule(qr, x, y);
         }
     }
-    const Rect support_card{1320, 326, 408, 444};
+    const Rect support_card{1320, 316, 408, 466};
     draw.bordered_rect(support_card, 16, tone::night, 1.5f, tone::accent.with_alpha(0.55f));
-    ui::text(draw, fonts.semibold, "Aide & Support", support_card.x + 204.0f, support_card.y + 44.0f,
-             24, tone::accent, gfx::Align::center);
+    ui::text(draw, fonts.semibold, tr("Espace Membre & Support"), support_card.x + 204.0f, support_card.y + 42.0f,
+             22, tone::accent, gfx::Align::center);
     if (support_qr_size > 0)
     {
-        const float cell = std::floor(280.0f / (support_qr_size + 6));
+        const float cell = std::floor(264.0f / (support_qr_size + 6));
         const float qr_px = cell * (support_qr_size + 6);
         const float qr_left = support_card.x + (support_card.w - qr_px) * 0.5f;
-        const float qr_top = support_card.y + 66.0f;
+        const float qr_top = support_card.y + 62.0f;
         draw.rounded_rect({qr_left, qr_top, qr_px, qr_px}, 10, Color::rgb(0xffffff));
         for (int y = 0; y < support_qr_size; ++y)
             for (int x = 0; x < support_qr_size; ++x)
@@ -1786,10 +1786,15 @@ void App::draw_about(ui::Canvas &canvas) const
                     draw.rounded_rect({qr_left + (x + 3) * cell, qr_top + (y + 3) * cell, cell, cell},
                                       0, Color::rgb(0x06101f));
     }
+    const Rect code_pill{support_card.x + 44.0f, support_card.y + 344.0f, 320.0f, 66.0f};
+    draw.bordered_rect(code_pill, 12, tone::panel_lit, 1.2f, tone::accent.with_alpha(0.45f));
+    ui::text(draw, fonts.semibold, tr("CODE MEMBRE"), code_pill.x + 160.0f,
+             code_pill.y + 24.0f, 14, theme.text_muted, gfx::Align::center);
+    const std::string member_display = license_.member_code.empty() ? "—" : license_.member_code;
+    ui::text(draw, fonts.mono, member_display, code_pill.x + 160.0f,
+             code_pill.y + 52.0f, 22, tone::accent, gfx::Align::center);
     ui::text(draw, fonts.mono, "apazplayer.com/support", support_card.x + 204.0f,
-             support_card.y + 382.0f, 19, theme.text, gfx::Align::center);
-    ui::text(draw, fonts.regular, "Telegram · WhatsApp · Email", support_card.x + 204.0f,
-             support_card.y + 416.0f, 18, theme.text_muted, gfx::Align::center);
+             support_card.y + 444.0f, 18, theme.text_muted, gfx::Align::center);
     const Rect button{144,804,1584,64};draw.bordered_rect(button,10,tone::panel_lit,2,tone::accent);
     ui::text(draw,fonts.semibold,tr("Licences et composants tiers"),170,846,24,theme.text);
     ui::text(draw,fonts.regular,tr("Croix · Ouvrir"),1695,846,21,tone::accent,gfx::Align::right);

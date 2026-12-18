@@ -114,6 +114,7 @@ struct LicenseState
     std::string status; // "trial", "active_1y", "active_lifetime", "expired", "banned"
     std::string mac_address;
     std::string device_key;
+    std::string member_code;
     std::string portal_url;
     std::string qr_url;
     std::string error;
