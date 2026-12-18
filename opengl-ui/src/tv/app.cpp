@@ -552,11 +552,16 @@ void App::draw_license(ui::Canvas &canvas) const
                                  : license_.portal_url),
              755, 650, 24, theme.text_muted);
 
+    if (!license_.member_code.empty())
+        ui::text(list, fonts.mono,
+                 "Code Membre : " + license_.member_code + "  ·  apazplayer.com/support",
+                 755, 696, 22, tone::accent);
+
     if (license_.refreshing)
-        ui::text(list, fonts.semibold, "Verification de la licence en cours...", 755, 705, 24,
+        ui::text(list, fonts.semibold, "Verification de la licence en cours...", 755, 748, 24,
                  tone::accent);
     else if (!license_.error.empty())
-        ui::text(list, fonts.regular, license_.error, 755, 705, 24, Color::rgb(0xfb7185));
+        ui::text(list, fonts.regular, license_.error, 755, 748, 24, Color::rgb(0xfb7185));
 
     const ui::Hint hints_blocking[] = {{ui::Button::cross, "J'ai active - Actualiser"}};
     const ui::Hint hints_trial[] = {{ui::Button::cross, "J'ai active - Actualiser"},
@@ -1647,6 +1652,12 @@ void App::draw_settings(ui::Canvas &canvas) const
             if(shared_.settings.theme==id)ui::text(draw,fonts.semibold,"✓",box.x+145,box.y+96,23,theme.text);
         }
         ui::text(draw,fonts.semibold,tr("Votre espace"),1240,352,28,theme.text);
+        if(!license_.member_code.empty())
+        {
+            const Rect mc_pill{1492,324,302,38};
+            draw.bordered_rect(mc_pill,9,tone::accent.with_alpha(0.12f),1.2f,tone::accent.with_alpha(0.5f));
+            ui::text(draw,fonts.mono,"Code : "+license_.member_code,mc_pill.x+151.f,mc_pill.y+26.f,18,tone::accent,gfx::Align::center);
+        }
         const auto *source=shared_.model.saved_source(shared_.model.selected_source_id());
         const std::string name=source&&shared_.model.is_set_up(shared_.model.active_source())?source->name:tr("Aucune source");
         const auto &face=face_for(fonts,fonts.semibold,name);
@@ -1678,9 +1689,9 @@ void App::draw_settings(ui::Canvas &canvas) const
         draw.bordered_rect(lic_btn,9,settings_focus_==5?tone::accent:tone::accent.with_alpha(0.14f),1.5f,tone::accent.with_alpha(0.6f));
         ui::text(draw,fonts.semibold,lic_label,1261,708,20,settings_focus_==5?tone::ink:tone::accent);
         draw.rounded_rect(advanced,9,settings_focus_==6?tone::accent:tone::panel_lit);
-        draw.rounded_rect(about,9,settings_focus_==7?tone::accent:tone::panel_lit);
+        draw.bordered_rect(about,9,settings_focus_==7?tone::accent:tone::accent.with_alpha(0.10f),1.2f,tone::accent.with_alpha(0.45f));
         ui::text(draw,fonts.semibold,tr("Paramètres avancés du lecteur"),1261,764,20,settings_focus_==6?tone::ink:theme.text);
-        ui::text(draw,fonts.semibold,std::string(tr("À propos d’ApazPlayer"))+" · Support QR",1261,820,20,settings_focus_==7?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,tr("Espace Membre & Support (QR)"),1261,820,20,settings_focus_==7?tone::ink:tone::accent);
         draw.bordered_rect(language,9,settings_focus_==8?tone::accent:tone::panel_lit,settings_focus_==8?2:0,theme.focus);
         const std::string language_label=std::string(tr("Langue de l’interface"))+" · "+language_name(shared_.settings.interface_language);
         const auto &language_face=face_for(fonts,fonts.semibold,language_label);
