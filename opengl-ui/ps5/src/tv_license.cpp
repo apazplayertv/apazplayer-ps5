@@ -24,6 +24,8 @@ namespace
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
+constexpr const char *kAppVersion = "1.0.3";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.3 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 
 std::mutex g_lock;
@@ -283,7 +285,7 @@ std::vector<ptv::platform::RemotePlaylist> fetch_remote_playlists(const std::str
         curl_easy_setopt(easy, CURLOPT_URL, kPanelPlaylistsUrl);
         curl_easy_setopt(easy, CURLOPT_HTTPGET, 1L);
         curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
-        curl_easy_setopt(easy, CURLOPT_USERAGENT, "ApazPlayer/1.0.1 PS5");
+        curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
         curl_easy_setopt(easy, CURLOPT_TIMEOUT, 15L);
         curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 10L);
         curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
@@ -313,7 +315,7 @@ void *handshake_worker(void *)
                   local_total, local_xtream, local_m3u);
     const std::string req_body =
         std::string("{\"app_id\":\"apazplayer\",\"hardware_fingerprint\":\"") + fp +
-        "\",\"platform\":\"ps5\",\"app_version\":\"1.0.1\"" + counts_buf + "}";
+        "\",\"platform\":\"ps5\",\"app_version\":\"" + kAppVersion + "\"" + counts_buf + "}";
 
     std::string response;
     long http_code = 0;
@@ -329,7 +331,7 @@ void *handshake_worker(void *)
         curl_easy_setopt(easy, CURLOPT_POSTFIELDS, req_body.c_str());
         curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(req_body.size()));
         curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
-        curl_easy_setopt(easy, CURLOPT_USERAGENT, "ApazPlayer/1.0.1 PS5");
+        curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
         curl_easy_setopt(easy, CURLOPT_TIMEOUT, 15L);
         curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 10L);
         curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
