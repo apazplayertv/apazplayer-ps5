@@ -185,14 +185,32 @@ bool parse_handshake_into(const std::string &body, ptv::platform::LicenseState *
     return true;
 }
 
+bool has_non_empty_file(const std::string &path)
+{
+    const std::string content = read_small_file(path);
+    for (char c : content)
+    {
+        if (c != ' ' && c != '\t' && c != '\r' && c != '\n')
+            return true;
+    }
+    return false;
+}
+
 void *handshake_worker(void *)
 {
     const std::string fp = ensure_fingerprint();
     const std::string cache_path = tv_data_file("license_cache.json");
     const std::string cached = read_small_file(cache_path);
+    const int local_xtream = has_non_empty_file(tv_data_file("prosperotv-xtream-v1.txt")) ? 1 : 0;
+    const int local_m3u = has_non_empty_file(tv_data_file("iptv-custom-source-v1.txt")) ? 1 : 0;
+    const int local_total = local_xtream + local_m3u;
+    char counts_buf[128];
+    std::snprintf(counts_buf, sizeof(counts_buf),
+                  ",\"local_sources_count\":%d,\"local_xtream_count\":%d,\"local_m3u_count\":%d",
+                  local_total, local_xtream, local_m3u);
     const std::string req_body =
         std::string("{\"app_id\":\"apazplayer\",\"hardware_fingerprint\":\"") + fp +
-        "\",\"platform\":\"ps5\",\"app_version\":\"0.9.1\"}";
+        "\",\"platform\":\"ps5\",\"app_version\":\"0.9.1\"" + counts_buf + "}";
 
     std::string response;
     long http_code = 0;
