@@ -25,8 +25,8 @@ namespace
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.6";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.6 PS5";
+constexpr const char *kAppVersion = "1.0.7";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.7 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 
 std::mutex g_lock;
@@ -318,7 +318,7 @@ void *handshake_worker(void *)
         {
             for (const auto &src : lib.sources())
             {
-                if (!ptv::valid_source(src))
+                if (!ptv::valid_source(src) || src.url.empty())
                     continue;
                 if (src.kind == 2)
                     ++lib_xtream;
