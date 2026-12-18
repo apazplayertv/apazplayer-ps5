@@ -3,6 +3,7 @@
 
 #include "tv_license.hpp"
 
+#include "tv/library.hpp"
 #include "tv/platform.hpp"
 #include "tv_paths.h"
 #include "update_kit/console_curl.h"
@@ -306,9 +307,32 @@ void *handshake_worker(void *)
     const std::string fp = ensure_fingerprint();
     const std::string cache_path = tv_data_file("license_cache.json");
     const std::string cached = read_small_file(cache_path);
-    const int local_xtream = has_non_empty_file(tv_data_file("prosperotv-xtream-v1.txt")) ? 1 : 0;
-    const int local_m3u = has_non_empty_file(tv_data_file("iptv-custom-source-v1.txt")) ? 1 : 0;
-    const int local_total = local_xtream + local_m3u;
+    const int legacy_xtream = has_non_empty_file(tv_data_file("prosperotv-xtream-v1.txt")) ? 1 : 0;
+    const int legacy_m3u = has_non_empty_file(tv_data_file("iptv-custom-source-v1.txt")) ? 1 : 0;
+    int lib_xtream = 0;
+    int lib_m3u = 0;
+    int lib_other = 0;
+    {
+        ptv::Library lib;
+        if (lib.open(tv_data_file("prosperotv-library.sqlite3")))
+        {
+            for (const auto &src : lib.sources())
+            {
+                if (!ptv::valid_source(src))
+                    continue;
+                if (src.kind == 2)
+                    ++lib_xtream;
+                else if (src.kind == 1)
+                    ++lib_m3u;
+                else if (src.kind >= 3)
+                    ++lib_other;
+            }
+            lib.close();
+        }
+    }
+    const int local_xtream = (lib_xtream > legacy_xtream) ? lib_xtream : legacy_xtream;
+    const int local_m3u = (lib_m3u > legacy_m3u) ? lib_m3u : legacy_m3u;
+    const int local_total = local_xtream + local_m3u + lib_other;
     char counts_buf[128];
     std::snprintf(counts_buf, sizeof(counts_buf),
                   ",\"local_sources_count\":%d,\"local_xtream_count\":%d,\"local_m3u_count\":%d",
