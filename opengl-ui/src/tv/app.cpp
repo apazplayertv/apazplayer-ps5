@@ -1680,7 +1680,7 @@ void App::draw_settings(ui::Canvas &canvas) const
         draw.rounded_rect(advanced,9,settings_focus_==6?tone::accent:tone::panel_lit);
         draw.rounded_rect(about,9,settings_focus_==7?tone::accent:tone::panel_lit);
         ui::text(draw,fonts.semibold,tr("Paramètres avancés du lecteur"),1261,764,20,settings_focus_==6?tone::ink:theme.text);
-        ui::text(draw,fonts.semibold,tr("À propos d’ApazPlayer"),1261,820,20,settings_focus_==7?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,std::string(tr("À propos d’ApazPlayer"))+" · Support QR",1261,820,20,settings_focus_==7?tone::ink:theme.text);
         draw.bordered_rect(language,9,settings_focus_==8?tone::accent:tone::panel_lit,settings_focus_==8?2:0,theme.focus);
         const std::string language_label=std::string(tr("Langue de l’interface"))+" · "+language_name(shared_.settings.interface_language);
         const auto &language_face=face_for(fonts,fonts.semibold,language_label);
@@ -1747,9 +1747,49 @@ void App::draw_about(ui::Canvas &canvas) const
     draw_mark(draw,179,373,74);
     ui::text(draw,fonts.display,"ApazPlayer",240,391,53,theme.text);
     ui::text(draw,fonts.mono,tr("Version ")+version_,240,436,22,theme.text_muted);
-    ui::paragraph(draw,fonts.regular,tr("Votre lecteur IPTV personnel sur PS5."),144,516,28,1584,40,theme.text,2);
-    ui::paragraph(draw,fonts.regular,tr("Retrouvez vos chaînes, films et séries dans une interface conçue pour votre confort."),144,587,25,1584,38,theme.text_muted,3);
-    ui::paragraph(draw,fonts.regular,tr("ApazPlayer ne fournit aucun programme. Ajoutez votre propre source dans Sources. Vos favoris et vos réglages restent sur cette console."),144,701,23,1584,35,theme.text_muted,3);
+    ui::paragraph(draw,fonts.regular,tr("Votre lecteur IPTV personnel sur PS5."),144,516,28,1120,40,theme.text,2);
+    ui::paragraph(draw,fonts.regular,tr("Retrouvez vos chaînes, films et séries dans une interface conçue pour votre confort."),144,587,25,1120,38,theme.text_muted,3);
+    ui::paragraph(draw,fonts.regular,tr("ApazPlayer ne fournit aucun programme. Ajoutez votre propre source dans Sources. Vos favoris et vos réglages restent sur cette console."),144,696,22,1120,33,theme.text_muted,3);
+
+    // Support & Help QR code card (apazplayer.com/support)
+    static int support_qr_size = 0;
+    static std::vector<bool> support_qr;
+    if (support_qr_size == 0)
+    {
+        uint8_t temp[qrcodegen_BUFFER_LEN_FOR_VERSION(5)];
+        uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(5)];
+        if (qrcodegen_encodeText("https://apazplayer.com/support", temp, qr,
+                                 qrcodegen_Ecc_MEDIUM, 1, 5, qrcodegen_Mask_AUTO, true))
+        {
+            support_qr_size = qrcodegen_getSize(qr);
+            support_qr.resize(static_cast<std::size_t>(support_qr_size * support_qr_size));
+            for (int y = 0; y < support_qr_size; ++y)
+                for (int x = 0; x < support_qr_size; ++x)
+                    support_qr[static_cast<std::size_t>(y * support_qr_size + x)] =
+                        qrcodegen_getModule(qr, x, y);
+        }
+    }
+    const Rect support_card{1320, 326, 408, 444};
+    draw.bordered_rect(support_card, 16, tone::night, 1.5f, tone::accent.with_alpha(0.55f));
+    ui::text(draw, fonts.semibold, "Aide & Support", support_card.x + 204.0f, support_card.y + 44.0f,
+             24, tone::accent, gfx::Align::center);
+    if (support_qr_size > 0)
+    {
+        const float cell = std::floor(280.0f / (support_qr_size + 6));
+        const float qr_px = cell * (support_qr_size + 6);
+        const float qr_left = support_card.x + (support_card.w - qr_px) * 0.5f;
+        const float qr_top = support_card.y + 66.0f;
+        draw.rounded_rect({qr_left, qr_top, qr_px, qr_px}, 10, Color::rgb(0xffffff));
+        for (int y = 0; y < support_qr_size; ++y)
+            for (int x = 0; x < support_qr_size; ++x)
+                if (support_qr[static_cast<std::size_t>(y * support_qr_size + x)])
+                    draw.rounded_rect({qr_left + (x + 3) * cell, qr_top + (y + 3) * cell, cell, cell},
+                                      0, Color::rgb(0x06101f));
+    }
+    ui::text(draw, fonts.mono, "apazplayer.com/support", support_card.x + 204.0f,
+             support_card.y + 382.0f, 19, theme.text, gfx::Align::center);
+    ui::text(draw, fonts.regular, "Telegram · WhatsApp · Email", support_card.x + 204.0f,
+             support_card.y + 416.0f, 18, theme.text_muted, gfx::Align::center);
     const Rect button{144,804,1584,64};draw.bordered_rect(button,10,tone::panel_lit,2,tone::accent);
     ui::text(draw,fonts.semibold,tr("Licences et composants tiers"),170,846,24,theme.text);
     ui::text(draw,fonts.regular,tr("Croix · Ouvrir"),1695,846,21,tone::accent,gfx::Align::right);
