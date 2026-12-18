@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`ps5-v0.9.0`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer/releases/tag/ps5-v0.9.0)
+- **Téléchargement de la dernière version (`v1.0.0`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/tag/v1.0.0)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `0.9.0` |
+| Version actuelle | `1.0.0` (`contentVersion: 01.000.000`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -49,6 +49,16 @@ Le paquet généré (`PPSA88127`) est livré sous forme d'archive `.zip` prête 
 ## Notes importantes
 
 Cette version PS5 est un paquet homebrew non distribué via le PlayStation Store et nécessite une console compatible homebrew. Utilisation sous votre seule responsabilité.
+
+### Provenance, Crédits & Différences (GPL-3.0)
+
+ApazPlayer PS5 est dérivé de [ProsperoTV](https://github.com/ThatGuyKalvin/ProsperoTV) et basé sur [`ps5-native-app-boilerplate`](https://github.com/BlackBearReloaded/ps5-native-app-boilerplate) (BlackBearReloaded), tous deux distribués sous licence **GPL-3.0**.
+
+Par rapport à la base d'origine, ApazPlayer PS5 apporte :
+- **Portail web & QR Code natif (`panel.apazplayer.com`)** : affichage sur la TV d'une adresse MAC virtuelle, d'une Device Key et d'un QR Code pour gérer et envoyer ses playlists M3U / Xtream depuis un smartphone sans tout saisir à la manette.
+- **Écosystème multi-plateformes unifié** (Windows, Android / Android TV, PS5, Samsung Tizen, LG webOS).
+- **Support complet 5 langues** (Français, English, Español, Português, العربية avec mise en forme RTL complète via HarfBuzz/FriBidi).
+- **Confidentialité** : les URLs et identifiants M3U/Xtream restent stockés localement dans `/data/apazplayer` et ne sont jamais transmis lors du handshake de licence (seuls l'empreinte matérielle locale, la version de l'app et des compteurs numériques de sources sont envoyés). Un essai gratuit de 14 jours est inclus, suivi d'une activation optionnelle via le portail.
 
 ## Licence & Support
 
