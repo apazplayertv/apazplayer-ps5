@@ -210,7 +210,7 @@ void *handshake_worker(void *)
                   local_total, local_xtream, local_m3u);
     const std::string req_body =
         std::string("{\"app_id\":\"apazplayer\",\"hardware_fingerprint\":\"") + fp +
-        "\",\"platform\":\"ps5\",\"app_version\":\"0.9.3\"" + counts_buf + "}";
+        "\",\"platform\":\"ps5\",\"app_version\":\"1.0.0\"" + counts_buf + "}";
 
     std::string response;
     long http_code = 0;
@@ -226,7 +226,7 @@ void *handshake_worker(void *)
         curl_easy_setopt(easy, CURLOPT_POSTFIELDS, req_body.c_str());
         curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(req_body.size()));
         curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
-        curl_easy_setopt(easy, CURLOPT_USERAGENT, "ApazPlayer/0.9.3 PS5");
+        curl_easy_setopt(easy, CURLOPT_USERAGENT, "ApazPlayer/1.0.0 PS5");
         curl_easy_setopt(easy, CURLOPT_TIMEOUT, 15L);
         curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 10L);
         curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
