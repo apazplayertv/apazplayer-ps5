@@ -16,16 +16,20 @@
 #include <ctime>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace
 {
 
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
+constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 
 std::mutex g_lock;
 ptv::platform::LicenseState g_state;
+std::vector<ptv::platform::RemotePlaylist> g_pending_playlists;
+bool g_playlists_ready = false;
 bool g_started = false;
 bool g_worker_busy = false;
 
@@ -196,6 +200,105 @@ bool has_non_empty_file(const std::string &path)
     return false;
 }
 
+std::vector<ptv::platform::RemotePlaylist> parse_remote_playlists(const std::string &body)
+{
+    std::vector<ptv::platform::RemotePlaylist> out;
+    std::size_t pos = body.find("\"playlists\"");
+    if (pos == std::string::npos)
+        return out;
+    pos = body.find('[', pos);
+    if (pos == std::string::npos)
+        return out;
+    ++pos;
+    while (pos < body.size())
+    {
+        const std::size_t obj_start = body.find('{', pos);
+        const std::size_t arr_end = body.find(']', pos);
+        if (obj_start == std::string::npos || (arr_end != std::string::npos && arr_end < obj_start))
+            break;
+        // Find matching '}' respecting quoted strings
+        std::size_t i = obj_start + 1;
+        int depth = 1;
+        bool in_str = false;
+        while (i < body.size() && depth > 0)
+        {
+            const char c = body[i];
+            if (in_str)
+            {
+                if (c == '\\' && i + 1 < body.size())
+                    ++i;
+                else if (c == '"')
+                    in_str = false;
+            }
+            else
+            {
+                if (c == '"')
+                    in_str = true;
+                else if (c == '{')
+                    ++depth;
+                else if (c == '}')
+                    --depth;
+            }
+            ++i;
+        }
+        if (depth != 0)
+            break;
+        const std::string obj = body.substr(obj_start, i - obj_start);
+        ptv::platform::RemotePlaylist pl;
+        pl.type = json_get_string(obj, "type");
+        pl.name = json_get_string(obj, "name");
+        if (pl.type == "xtream")
+        {
+            pl.server = json_get_string(obj, "server");
+            pl.username = json_get_string(obj, "username");
+            pl.password = json_get_string(obj, "password");
+            if (!pl.server.empty() && !pl.username.empty() && !pl.password.empty())
+                out.push_back(std::move(pl));
+        }
+        else if (pl.type == "m3u")
+        {
+            pl.url = json_get_string(obj, "url");
+            if (!pl.url.empty())
+                out.push_back(std::move(pl));
+        }
+        pos = i;
+    }
+    return out;
+}
+
+std::vector<ptv::platform::RemotePlaylist> fetch_remote_playlists(const std::string &token)
+{
+    if (token.empty())
+        return {};
+    std::string response;
+    long http_code = 0;
+    CURL *easy = curl_easy_init();
+    if (easy)
+    {
+        console_curl_setup(easy);
+        struct curl_slist *headers = nullptr;
+        const std::string auth = "Authorization: Bearer " + token;
+        headers = curl_slist_append(headers, auth.c_str());
+        headers = curl_slist_append(headers, "Accept: application/json");
+        curl_easy_setopt(easy, CURLOPT_URL, kPanelPlaylistsUrl);
+        curl_easy_setopt(easy, CURLOPT_HTTPGET, 1L);
+        curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(easy, CURLOPT_USERAGENT, "ApazPlayer/1.0.1 PS5");
+        curl_easy_setopt(easy, CURLOPT_TIMEOUT, 15L);
+        curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 10L);
+        curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
+        curl_easy_setopt(easy, CURLOPT_WRITEDATA, &response);
+        const CURLcode rc = curl_easy_perform(easy);
+        if (rc == CURLE_OK)
+            curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &http_code);
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(easy);
+    }
+    if (http_code >= 200 && http_code < 300)
+        return parse_remote_playlists(response);
+    return {};
+}
+
 void *handshake_worker(void *)
 {
     const std::string fp = ensure_fingerprint();
@@ -210,7 +313,7 @@ void *handshake_worker(void *)
                   local_total, local_xtream, local_m3u);
     const std::string req_body =
         std::string("{\"app_id\":\"apazplayer\",\"hardware_fingerprint\":\"") + fp +
-        "\",\"platform\":\"ps5\",\"app_version\":\"1.0.0\"" + counts_buf + "}";
+        "\",\"platform\":\"ps5\",\"app_version\":\"1.0.1\"" + counts_buf + "}";
 
     std::string response;
     long http_code = 0;
@@ -226,7 +329,7 @@ void *handshake_worker(void *)
         curl_easy_setopt(easy, CURLOPT_POSTFIELDS, req_body.c_str());
         curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(req_body.size()));
         curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
-        curl_easy_setopt(easy, CURLOPT_USERAGENT, "ApazPlayer/1.0.0 PS5");
+        curl_easy_setopt(easy, CURLOPT_USERAGENT, "ApazPlayer/1.0.1 PS5");
         curl_easy_setopt(easy, CURLOPT_TIMEOUT, 15L);
         curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 10L);
         curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
@@ -261,8 +364,20 @@ void *handshake_worker(void *)
         next.error = "Serveur d'activation temporairement injoignable.";
     }
 
+    std::vector<ptv::platform::RemotePlaylist> remote_playlists;
+    if (http_code >= 200 && http_code < 300 && ok && next.usable)
+    {
+        const std::string token = json_get_string(response, "device_token");
+        remote_playlists = fetch_remote_playlists(token);
+    }
+
     const std::lock_guard<std::mutex> guard(g_lock);
     g_state = next;
+    if (!remote_playlists.empty())
+    {
+        g_pending_playlists = std::move(remote_playlists);
+        g_playlists_ready = true;
+    }
     g_worker_busy = false;
     return nullptr;
 }
@@ -310,6 +425,18 @@ bool license_poll(LicenseState *state)
         return false;
     if (state)
         *state = g_state;
+    return true;
+}
+
+bool license_take_playlists(std::vector<RemotePlaylist> *out)
+{
+    const std::lock_guard<std::mutex> guard(g_lock);
+    if (!g_playlists_ready || g_pending_playlists.empty())
+        return false;
+    if (out)
+        *out = std::move(g_pending_playlists);
+    g_pending_playlists.clear();
+    g_playlists_ready = false;
     return true;
 }
 

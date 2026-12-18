@@ -118,7 +118,17 @@ struct LicenseState
     std::string qr_url;
     std::string error;
 };
+struct RemotePlaylist
+{
+    std::string type; // "xtream" or "m3u"
+    std::string name;
+    std::string url;      // for m3u
+    std::string server;   // for xtream
+    std::string username; // for xtream
+    std::string password; // for xtream
+};
 bool license_poll(LicenseState *state);
+bool license_take_playlists(std::vector<RemotePlaylist> *out);
 void license_refresh();
 void license_dismiss_welcome();
 

@@ -548,6 +548,10 @@ bool license_poll(LicenseState *)
 {
     return false;
 }
+bool license_take_playlists(std::vector<RemotePlaylist> *)
+{
+    return false;
+}
 void license_refresh() {}
 void license_dismiss_welcome() {}
 

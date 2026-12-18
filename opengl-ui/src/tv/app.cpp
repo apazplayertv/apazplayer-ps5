@@ -1240,6 +1240,73 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
             low_trial_shown_ = true;
             license_open_ = true;
         }
+        std::vector<platform::RemotePlaylist> remote_pls;
+        if (license_.usable && !model.refreshing() && platform::license_take_playlists(&remote_pls))
+        {
+            auto esc_json = [](const std::string &s) {
+                std::string r;
+                r.reserve(s.size() + 4);
+                for (unsigned char c : s)
+                {
+                    if (c == '"' || c == '\\')
+                        r.push_back('\\');
+                    r.push_back(c < 32 ? ' ' : static_cast<char>(c));
+                }
+                return r;
+            };
+            int synced = 0;
+            for (const auto &pl : remote_pls)
+            {
+                const int kind = (pl.type == "xtream") ? 2 : (pl.type == "m3u" ? 1 : 0);
+                if (kind == 0)
+                    continue;
+                const std::string &raw_url = (kind == 2) ? pl.server : pl.url;
+                std::int64_t existing_id = 0;
+                bool already_identical = false;
+                for (const auto &s : model.saved_sources())
+                {
+                    if (s.kind != kind)
+                        continue;
+                    if (kind == 2 && s.username == pl.username &&
+                        (s.name == pl.name || s.url.find(raw_url) != std::string::npos ||
+                         raw_url.find(s.url) != std::string::npos))
+                    {
+                        existing_id = s.id;
+                        if (s.password == pl.password && s.name == pl.name)
+                            already_identical = true;
+                        break;
+                    }
+                    if (kind == 1 && (s.url == raw_url || s.name == pl.name))
+                    {
+                        existing_id = s.id;
+                        if (s.url == raw_url && s.name == pl.name)
+                            already_identical = true;
+                        break;
+                    }
+                }
+                if (already_identical)
+                    continue;
+                const std::string pl_name = pl.name.empty() ? "Portal" : pl.name;
+                std::string req = "{\"operation\":\"save\",\"id\":" + std::to_string(existing_id) +
+                                  ",\"kind\":" + std::to_string(kind) +
+                                  ",\"schedule\":0,\"name\":\"" + esc_json(pl_name) +
+                                  "\",\"url\":\"" + esc_json(raw_url) + "\"";
+                if (kind == 2)
+                {
+                    req += ",\"username\":\"" + esc_json(pl.username) +
+                           "\",\"password\":\"" + esc_json(pl.password) + "\"";
+                }
+                req += "}";
+                std::string reply;
+                if (model.remote_sources(req, reply) == 200)
+                    ++synced;
+            }
+            if (synced > 0)
+            {
+                announcements_.push(ui::StatusKind::info, "ApazPlayer Portal",
+                                    std::to_string(synced) + " playlist(s) synced", 6.0f);
+            }
+        }
     }
 
     platform::UpdateOffer offer;
