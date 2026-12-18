@@ -1326,7 +1326,7 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
         {
             announcements_.push(ui::StatusKind::info,
                                 "ApazPlayer " + offer.version + tr(" is available"),
-                                tr("Get it from apazplayer.com."), 10.0f);
+                                tr("Update via Prospero Store or apazplayer.com"), 10.0f);
         }
     }
 

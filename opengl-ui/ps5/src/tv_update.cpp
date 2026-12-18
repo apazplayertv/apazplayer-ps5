@@ -150,7 +150,9 @@ void *check(void *)
         result.available[0] != '\0' ? result.available : "-",
         result.version[0] != '\0' ? result.version : "-",
         static_cast<unsigned long long>(result.size));
-    if (state == SELF_UPDATE_AVAILABLE || state == SELF_UPDATE_NOT_INSTALLABLE)
+    if (state == SELF_UPDATE_AVAILABLE)
+        state = SELF_UPDATE_NOT_INSTALLABLE;
+    if (state == SELF_UPDATE_NOT_INSTALLABLE)
     {
         const std::lock_guard guard(g_lock);
         g_answer = state;
@@ -192,8 +194,8 @@ namespace tv
 
 void start_update_check()
 {
-    // ApazPlayer uses manual updates; never request or install ProsperoTV releases.
-    constexpr bool automatic_updates = false;
+    // Discreet non-blocking update notification only (never auto-closes or loops).
+    constexpr bool automatic_updates = true;
     if (!automatic_updates)
         return;
     {

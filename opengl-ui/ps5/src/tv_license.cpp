@@ -25,8 +25,8 @@ namespace
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.5";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.5 PS5";
+constexpr const char *kAppVersion = "1.0.6";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.6 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 
 std::mutex g_lock;
