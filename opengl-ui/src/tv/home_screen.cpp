@@ -19,6 +19,27 @@ void cover(gfx::DrawList &draw,Rect box,ImageTexture image,Color tint=kWhite,flo
     else{uv.h=ratio/target;uv.y=(1-uv.h)/2;}
     draw.image(image.id,box,uv,tint,radius);
 }
+void contain_logo(gfx::DrawList &draw,Rect box,ImageTexture image,float radius=10)
+{
+    draw.gradient_rect(box,radius,tone::panel_lit,tone::night);
+    draw.bordered_rect(box,radius,kClear,1,kWhite.with_alpha(.10f));
+    if(!image.id||image.width<=0||image.height<=0)return;
+    const float pad_x=28.f, pad_y=22.f;
+    const float avail_w=std::max(1.f,box.w-pad_x*2), avail_h=std::max(1.f,box.h-pad_y*2);
+    const float scale=std::min(avail_w/float(image.width),avail_h/float(image.height));
+    const float w=float(image.width)*scale, h=float(image.height)*scale;
+    draw.image(image.id,{box.x+(box.w-w)*0.5f,box.y+(box.h-h)*0.5f,w,h},{0,0,1,1},kWhite,6);
+}
+std::string format_remaining(std::uint64_t remaining_us)
+{
+    const auto mins=std::max<std::uint64_t>(1,remaining_us/60000000ULL);
+    if(mins>=60)
+    {
+        const auto h=mins/60, m=mins%60;
+        return std::to_string(h)+"h"+(m<10?"0":"")+std::to_string(m)+tr(" restantes");
+    }
+    return std::to_string(mins)+tr(" min restantes");
+}
 void label(gfx::DrawList &draw,const ui::Fonts &fonts,const ui::FontRef &usual,const std::string &text,float x,float y,float size,float width,Color color)
 {
     const auto &face=face_for(fonts,usual,text);
@@ -27,18 +48,46 @@ void label(gfx::DrawList &draw,const ui::Fonts &fonts,const ui::FontRef &usual,c
 void tile(ui::Canvas &canvas,const Shared &shared,const Model::HomeItem &item,Rect box,bool focused)
 {
     auto &draw=canvas.list;
-    cover(draw,box,shared.images.find(item.logo));
-    if(focused)draw.bordered_rect(box.inset(-4),12,kClear,3,tone::accent);
+    const bool is_live=(item.cinema_kind==2)||(!item.on_demand&&item.duration_us==0&&item.cinema_kind<0);
+    if(is_live)contain_logo(draw,box,shared.images.find(item.logo));
+    else cover(draw,box,shared.images.find(item.logo));
+
+    if(focused)
+    {
+        draw.bordered_rect(box.inset(-7),15,kClear,3,tone::accent.with_alpha(.28f));
+        draw.bordered_rect(box.inset(-4),12,kClear,3,tone::accent);
+    }
+
+    if(is_live)
+    {
+        // Crisp LIVE pill badge at top-right of TV channel cards.
+        const Rect pill{box.x+box.w-102,box.y+10,92,26};
+        draw.bordered_rect(pill,13,tone::night.with_alpha(.82f),1,Color::rgb(0xff4d5e,.78f));
+        draw.circle(pill.x+14,pill.cy(),4,Color::rgb(0xff4d5e));
+        ui::text(draw,canvas.fonts.semibold,tr("DIRECT"),pill.x+24,pill.y+18,13,kWhite);
+    }
+
     if(item.on_demand&&item.duration_us)
     {
+        // Soft bottom scrim + circular Play badge at bottom-left + accent progress bar.
+        draw.gradient_rect({box.x,box.y+box.h-74,box.w,74},0,tone::night.with_alpha(0),tone::night.with_alpha(.84f));
+        const float cx=box.x+28, cy=box.y+box.h-30, r=19;
+        if(focused)draw.circle(cx,cy,r+4,tone::accent.with_alpha(.30f));
+        draw.circle(cx,cy,r,focused?tone::accent:tone::night.with_alpha(.82f));
+        if(!focused)draw.bordered_rect({cx-r,cy-r,r*2,r*2},r,kClear,1.2f,kWhite.with_alpha(.28f));
+        const Color ink=focused?tone::ink:kWhite;
+        draw.rounded_rect({cx-4.5f,cy-7.f,3.5f,14.f},1.5f,ink);
+        draw.rounded_rect({cx-1.2f,cy-4.8f,3.5f,9.6f},1.5f,ink);
+        draw.rounded_rect({cx+2.1f,cy-2.4f,3.5f,4.8f},1.5f,ink);
+
         const float progress=std::clamp(float(double(item.position_us)/item.duration_us),0.f,1.f);
-        draw.rounded_rect({box.x,box.y+box.h-4,box.w,4},1,kWhite.with_alpha(.2f));
+        draw.rounded_rect({box.x,box.y+box.h-4,box.w,4},1,kWhite.with_alpha(.22f));
         draw.rounded_rect({box.x,box.y+box.h-4,box.w*progress,4},1,tone::accent);
     }
     label(draw,canvas.fonts,canvas.fonts.semibold,item.title,box.x,box.y+box.h+33,23,box.w,shared.theme.text);
     std::string detail=item.detail;
     if(item.cinema_kind<0&&item.duration_us>item.position_us)
-        detail=std::to_string((item.duration_us-item.position_us)/60000000)+tr(" min restantes");
+        detail=format_remaining(item.duration_us-item.position_us);
     label(draw,canvas.fonts,canvas.fonts.regular,detail,box.x,box.y+box.h+63,18,box.w,shared.theme.text_muted);
 }
 }
