@@ -34,7 +34,7 @@ class HomeScreen
     std::vector<Model::HomeItem> featured_, saved_grid_;
     std::array<std::vector<Model::HomeItem>,3> saved_;
     std::vector<int> focus_, top_;
-    int row_=-1, hero_=0, hero_action_=0, saved_filter_=0, saved_focus_=-1;
+    int row_=-1, hero_=0, hero_action_=0, saved_filter_=0, saved_focus_=-1, detail_action_=0;
     unsigned revision_=~0u, cinema_revision_=~0u;
     std::uint64_t day_=~std::uint64_t(0);
     std::int64_t source_=-1;

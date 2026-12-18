@@ -341,6 +341,8 @@ class Model
     std::vector<CinemaCategory> cinema_categories() const;
     bool choose_cinema_category(const CinemaCategory &category);
     bool play_home(std::string_view id, bool on_demand);
+    bool restart_home(std::string_view id);
+    bool remove_home_resume(std::string_view id);
     bool cancel_home_play();
     bool play_vod(unsigned index);
     struct SeriesResume

@@ -10,7 +10,7 @@ namespace ptv
 namespace
 {
 constexpr int visible=5;
-constexpr float card_width=330, card_step=350, shelf_step=276;
+constexpr float card_width=330, card_step=350, shelf_step=316;
 void cover(gfx::DrawList &draw,Rect box,ImageTexture image,Color tint=kWhite,float radius=10)
 {
     if(!image.id||image.width<=0||image.height<=0){draw.gradient_rect(box,radius,tone::panel_lit,tone::night);return;}
@@ -162,8 +162,37 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
     if(input.nav!=Direction::none||input.pressed){last_interaction_=shared_.clock;carousel_at_=shared_.clock;}
     if(details_open_)
     {
+        const bool is_resume = detail_item_.cinema_kind < 0 && detail_item_.on_demand;
         if(input.is_pressed(Action::back)||input.is_pressed(Action::west)){details_open_=false;return;}
-        if(input.is_pressed(Action::confirm))activate(detail_item_,feedback);
+        if(is_resume && (input.nav==Direction::left||input.nav==Direction::right))
+        {
+            detail_action_=std::clamp(detail_action_+(input.nav==Direction::left?-1:1),0,2);
+            feedback.play(audio::Cue::focus);
+            return;
+        }
+        if(input.is_pressed(Action::confirm))
+        {
+            if(is_resume && detail_action_==1)
+            {
+                const bool ok=shared_.model.restart_home(detail_item_.id);
+                details_open_=false;
+                if(!ok)shared_.toasts.push(ui::StatusKind::warning,tr("Ce contenu n’est plus disponible dans votre source."));
+                feedback.play(ok?audio::Cue::select:audio::Cue::error);
+            }
+            else if(is_resume && detail_action_==2)
+            {
+                shared_.model.remove_home_resume(detail_item_.id);
+                details_open_=false;
+                shared_.toasts.push(ui::StatusKind::info,tr("Retiré de Reprendre la lecture."));
+                feedback.play(audio::Cue::select);
+                update();
+            }
+            else
+            {
+                details_open_=false;
+                activate(detail_item_,feedback);
+            }
+        }
         return;
     }
     if(input.nav==Direction::up)row_=std::max(-1,row_-1);
@@ -198,8 +227,28 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
         if(input.is_pressed(Action::jump_prev))move=-visible;
         at=std::clamp(at+move,0,count-1);top_[row_]=std::clamp(top_[row_],std::max(0,at-visible+1),at);
         if(input.is_pressed(Action::confirm))activate(shelves_[row_].items[at],feedback);
-        if(input.is_pressed(Action::west)){shared_.model.toggle_cinema_favorite(shelves_[row_].items[at]);update();}
-        if(input.is_pressed(Action::touch)){detail_item_=shelves_[row_].items[at];details_open_=true;shared_.model.request_cinema_details(detail_item_);}
+        if(input.is_pressed(Action::west))
+        {
+            if(shelves_[row_].kind<0 && shelves_[row_].items[at].on_demand)
+            {
+                shared_.model.remove_home_resume(shelves_[row_].items[at].id);
+                shared_.toasts.push(ui::StatusKind::info,tr("Retiré de Reprendre la lecture."));
+                feedback.play(audio::Cue::select);
+                update();
+            }
+            else
+            {
+                shared_.model.toggle_cinema_favorite(shelves_[row_].items[at]);
+                update();
+            }
+        }
+        if(input.is_pressed(Action::touch))
+        {
+            detail_item_=shelves_[row_].items[at];
+            detail_action_=0;
+            details_open_=true;
+            shared_.model.request_cinema_details(detail_item_);
+        }
     }
 }
 void HomeScreen::handle_saved(const InputFrame &input,ui::Feedback &feedback)
@@ -253,8 +302,29 @@ void HomeScreen::details(ui::Canvas &canvas) const
     label(draw,fonts,fonts.regular,detail_item_.year+"   "+detail_item_.genre,680,455,22,880,tone::accent);
     const auto text=detail_item_.plot.empty()?tr("Retrouvez ce programme dans votre catalogue. Les informations détaillées dépendent de votre fournisseur."):detail_item_.plot;
     const auto &body=face_for(fonts,fonts.regular,text);ui::paragraph(draw,body,readable(body,text),680,510,23,880,36,shared_.theme.text_muted,7);
-    draw.rounded_rect({680,800,260,54},9,tone::accent);ui::text(draw,fonts.semibold,tr("Croix · Regarder"),707,835,23,tone::ink);
-    ui::text(draw,fonts.regular,tr("Rond · Fermer"),1320,835,20,shared_.theme.text_muted);
+    const bool is_resume = detail_item_.cinema_kind < 0 && detail_item_.on_demand;
+    if(is_resume)
+    {
+        const char *labels[3] = {tr("▶  Reprendre"), tr("↺  Recommencer"), tr("✕  Retirer")};
+        const float widths[3] = {245.f, 265.f, 200.f};
+        float bx = 680.f;
+        for(int i=0;i<3;++i)
+        {
+            const Rect btn{bx, 798, widths[i], 56};
+            const bool active = detail_action_ == i;
+            draw.rounded_rect(btn, 10, active ? tone::accent : tone::panel_lit);
+            if(active) draw.bordered_rect(btn.inset(-4), 13, kClear, 2, kWhite);
+            ui::text(draw, fonts.semibold, labels[i], btn.cx(), btn.y+36, 22,
+                     active ? tone::ink : shared_.theme.text, gfx::Align::center);
+            bx += widths[i] + 16.f;
+        }
+        ui::text(draw,fonts.regular,tr("Rond · Fermer"),1580,835,20,shared_.theme.text_muted,gfx::Align::right);
+    }
+    else
+    {
+        draw.rounded_rect({680,800,260,54},9,tone::accent);ui::text(draw,fonts.semibold,tr("Croix · Regarder"),707,835,23,tone::ink);
+        ui::text(draw,fonts.regular,tr("Rond · Fermer"),1320,835,20,shared_.theme.text_muted);
+    }
 }
 void HomeScreen::draw(ui::Canvas &canvas) const
 {
@@ -311,8 +381,10 @@ void HomeScreen::draw(ui::Canvas &canvas) const
     }
     for(unsigned row=0;row<shelves_.size();++row)
     {
-        const float y=712+row*shelf_step-scroll;if(y>1000||y+240<142)continue;
+        const float y=718+row*shelf_step-scroll;if(y>1020||y+270<142)continue;
         ui::text(draw,fonts.semibold,shelves_[row].title,kMargin,y,29,theme.text);
+        if(shelves_[row].kind<0 && row_==int(row))
+            ui::text(draw,fonts.regular,tr("Carré · Retirer   ·   Pavé tactile · Recommencer"),1720,y,18,theme.text_muted,gfx::Align::right);
         ui::text(draw,fonts.regular,"‹    ›",1824,y,27,tone::accent,gfx::Align::right);
         for(int at=top_[row];at<int(shelves_[row].items.size())&&at<top_[row]+visible;++at)
             tile(canvas,shared_,shelves_[row].items[at],{kMargin+(at-top_[row])*card_step,y+24,card_width,158},row_==int(row)&&at==focus_[row]);

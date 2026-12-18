@@ -32,8 +32,37 @@ std::array<std::vector<Model::HomeItem>, 3> Model::home_items() const
     };
     for (const auto &item : library_.unfinished_vod(selected_source_id_, source_id(active_source_)))
         if (home_vod_allowed(item))
+        {
+            std::string logo = item.channel.tvg_logo;
+            if (logo.empty() && !item.series.empty())
+            {
+                if (const auto at = search_shows_.catalog().Find(item.series);
+                    at != iptv::Catalog::npos && !search_shows_.catalog()[at].tvg_logo.empty())
+                    logo = std::string(search_shows_.catalog()[at].tvg_logo);
+            }
+            if (logo.empty())
+            {
+                if (const auto at = search_movies_.catalog().Find(item.channel.id);
+                    at != iptv::Catalog::npos && !search_movies_.catalog()[at].tvg_logo.empty())
+                    logo = std::string(search_movies_.catalog()[at].tvg_logo);
+            }
+            if (logo.empty() && !item.channel.name.empty())
+            {
+                const auto &shows = search_shows_.catalog();
+                for (unsigned i = 0; i < shows.size(); ++i)
+                {
+                    const auto show = shows[i];
+                    if (show.name.size() >= 4 && !show.tvg_logo.empty() &&
+                        item.channel.name.starts_with(show.name))
+                    {
+                        logo = std::string(show.tvg_logo);
+                        break;
+                    }
+                }
+            }
             rows[0].push_back({item.channel.id, item.channel.name, item.channel.group_title,
-                               item.channel.tvg_logo, true, item.position_us, item.duration_us});
+                               std::move(logo), true, item.position_us, item.duration_us});
+        }
     const auto last = library_.last_channel();
     const auto at = catalog_.Find(last.second);
     if (last.first == selected_source_id_ && at != iptv::Catalog::npos && channel_visible(at))
@@ -187,6 +216,47 @@ bool Model::play_home(std::string_view id, bool on_demand)
         return queue_home_vod(item);
     }
     return false;
+}
+bool Model::restart_home(std::string_view id)
+{
+    if (!playback_allowed() || pin_prompt())
+        return false;
+    clear_home_playback();
+    for (auto item : library_.unfinished_vod(selected_source_id_, source_id(active_source_)))
+    {
+        if (item.channel.id != id || !home_vod_allowed(item))
+            continue;
+        (void)library_.save_playback_progress(id, 0, 0);
+        item.position_us = 0;
+        ++revision_;
+        if (!item.series.empty())
+        {
+            home_series_.configure_like(vod_);
+            home_series_.select(VodKind::episodes, item.series);
+            home_playback_ = item;
+            home_source_ = selected_source_id_;
+            home_fingerprint_ = source_id(active_source_);
+            if (!home_series_.loaded() && (home_series_.requested() || home_series_.loading()))
+            {
+                home_waiting_ = true;
+                home_deadline_ = home_clock() + 10000;
+                home_notified_ = false;
+                notify_home_download();
+                return true;
+            }
+            home_series_.stop();
+        }
+        return queue_home_vod(item);
+    }
+    return false;
+}
+bool Model::remove_home_resume(std::string_view id)
+{
+    if (id.empty())
+        return false;
+    const bool ok = library_.save_playback_progress(id, 0, 0);
+    ++revision_;
+    return ok;
 }
 void Model::notify_home_download()
 {
