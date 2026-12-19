@@ -284,6 +284,7 @@ class App
     int license_qr_size_ = 0;
     bool license_open_ = false;
     bool low_trial_shown_ = false;
+    float license_poll_timer_ = 0.0f;
     bool settings_changed_ = false;
     bool failure_seen_ = false;
     float page_age_ = 10.0f;      // seconds since the tab changed

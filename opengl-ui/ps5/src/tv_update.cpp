@@ -194,8 +194,9 @@ namespace tv
 
 void start_update_check()
 {
-    // Discreet non-blocking update notification only (never auto-closes or loops).
-    constexpr bool automatic_updates = true;
+    // Disabled until ApazPlayer hosts its own signed update catalog (avoids wasted
+    // HTTPS requests to prosperostore.net for PPSA88127 on every boot).
+    constexpr bool automatic_updates = false;
     if (!automatic_updates)
         return;
     {

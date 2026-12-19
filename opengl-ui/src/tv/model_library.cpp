@@ -486,6 +486,98 @@ bool Model::commit_source(SavedSource source, bool activate)
     return true;
 }
 
+int Model::sync_remote_playlists(const std::vector<platform::RemotePlaylist> &playlists)
+{
+    if (playlists.empty())
+        return 0;
+
+    auto strip_trailing_slash = [](std::string s) {
+        while (!s.empty() && s.back() == '/')
+            s.pop_back();
+        return s;
+    };
+
+    int synced = 0;
+    std::int64_t activate_id = 0;
+    const bool had_active = is_set_up(active_source());
+
+    for (const auto &pl : playlists)
+    {
+        const int kind = (pl.type == "xtream") ? 2 : (pl.type == "m3u" ? 1 : 0);
+        if (kind == 0)
+            continue;
+        const std::string raw_url = strip_trailing_slash(kind == 2 ? pl.server : pl.url);
+        if (raw_url.empty())
+            continue;
+        if (kind == 2 && (pl.username.empty() || pl.password.empty()))
+            continue;
+
+        const std::string pl_name = pl.name.empty() ? "Portal" : pl.name;
+        SavedSource source;
+        bool already_identical = false;
+
+        for (const auto &s : sources_)
+        {
+            if (s.kind != kind)
+                continue;
+            const std::string existing_url = strip_trailing_slash(s.url);
+            if (kind == 2 && s.username == pl.username &&
+                (existing_url == raw_url || s.name == pl_name))
+            {
+                source = s;
+                if (existing_url == raw_url && s.password == pl.password && s.name == pl_name)
+                    already_identical = true;
+                break;
+            }
+            if (kind == 1 && (existing_url == raw_url || (!pl.name.empty() && s.name == pl_name)))
+            {
+                source = s;
+                if (existing_url == raw_url && s.name == pl_name)
+                    already_identical = true;
+                break;
+            }
+        }
+        if (already_identical)
+            continue;
+
+        source.kind = kind;
+        source.name = pl_name;
+        source.url = raw_url;
+        if (kind == 2)
+        {
+            source.username = pl.username;
+            source.password = pl.password;
+        }
+        if (!library_.save_source(&source))
+            continue;
+        ++synced;
+        if (source.id == selected_source_id_ || (!had_active && activate_id == 0))
+            activate_id = source.id;
+    }
+
+    if (synced > 0)
+    {
+        sources_ = library_.sources();
+        if (activate_id != 0)
+        {
+            if (activate_id == selected_source_id_)
+            {
+                if (const auto *rec = saved_source(activate_id))
+                {
+                    select_source_record(*rec);
+                    load_cache();
+                }
+            }
+            use_saved_source(activate_id);
+        }
+        else
+        {
+            ++revision_;
+        }
+    }
+    return synced;
+}
+
 void Model::on_portal_address(const char *text, void *self)
 {
     if (!self || !text)

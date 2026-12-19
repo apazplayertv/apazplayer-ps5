@@ -37,6 +37,7 @@
 #include "tv_build_options.h"
 #include "tv_dev.hpp"
 #include "tv_diag.hpp"
+#include "tv_http.h"
 #include "tv_paths.h"
 #include "tv_storage.hpp"
 #include "tv_tuning.h"
@@ -131,7 +132,7 @@ struct NotificationRequest
 void notify_failure(const char *stage)
 {
     NotificationRequest request{};
-    std::snprintf(request.message, sizeof(request.message), "ProsperoTV could not open: %s",
+    std::snprintf(request.message, sizeof(request.message), "ApazPlayer could not open: %s",
                   stage != nullptr ? stage : "unknown stage");
     sceKernelSendNotificationRequest(0, &request, sizeof(request), 0);
 }
@@ -797,7 +798,12 @@ bool run_menu(ptv::Model &model, ptv::Settings *settings, const LastPlayback &la
             if (storage.done.load(std::memory_order_acquire))
             {
                 if (storage.thread && ptv::platform::thread_join(storage.thread) != 0)
-                    continue;
+                {
+                    say("[TV] storage operation=%d thread_join failed",
+                        static_cast<int>(storage.request.action));
+                    storage.ok = false;
+                    storage.error = "Storage task failed to finish.";
+                }
                 storage.thread = nullptr;
                 say("[TV] storage operation=%d completed=%d",
                     static_cast<int>(storage.request.action), storage.ok ? 1 : 0);
@@ -1376,6 +1382,8 @@ int main()
         // Pictures of the tuning screen as the television showed it.
         tv_tuning_set_dump_dir(dev_dir.c_str());
     }
+    // Initialize libcurl/OpenSSL once on the main thread before spawning worker threads.
+    tv_http_init(0, 0, 0);
     tv::start_update_check();
     tv::start_license_check();
     LastPlayback last;

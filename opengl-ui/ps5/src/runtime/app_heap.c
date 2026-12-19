@@ -165,7 +165,11 @@ void *__wrap_realloc(void *address, size_t size)
         return result;
     }
     if (size == 0)
+    {
+        hui_heap_resize_stats(before, 0);
+        atomic_fetch_sub_explicit(&hui_heap_blocks, 1, memory_order_relaxed);
         return NULL;
+    }
     /* The space is full: the block moves to the C library's heap. */
     hui_heap_record_overflow();
     result = __real_malloc(size);

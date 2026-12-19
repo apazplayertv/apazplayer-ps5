@@ -152,7 +152,8 @@ void LiveHub::draw(ui::Canvas &canvas)const
 void SourcesHub::handle(const InputFrame &input,ui::Feedback &feedback)
 {
     auto &model=shared_.model;std::vector<SavedSource> sources;for(const auto &source:model.saved_sources())if(source.kind>=1&&source.kind<=5&&!source.url.empty())sources.push_back(source);
-    focus_=std::clamp(focus_,0,int(sources.size())+1);
+    const int max_focus=int(sources.size())+2;
+    focus_=std::clamp(focus_,0,max_focus);
     if(confirm_remove_)
     {
         if(input.is_pressed(Action::confirm)&&focus_<int(sources.size())){model.remove_source(sources[focus_].id);confirm_remove_=actions_=false;focus_=0;}
@@ -173,11 +174,13 @@ void SourcesHub::handle(const InputFrame &input,ui::Feedback &feedback)
         return;
     }
     const int move=input.nav==Direction::left?-1:input.nav==Direction::right?1:input.nav==Direction::up?-2:input.nav==Direction::down?2:0;
-    focus_=std::clamp(focus_+move,0,int(sources.size())+1);
+    focus_=std::clamp(focus_+move,0,max_focus);
     if(input.is_pressed(Action::confirm))
     {
         if(focus_<int(sources.size())){model.use_saved_source(sources[focus_].id);feedback.play(audio::Cue::select);}
-        else model.add_source(focus_==int(sources.size())?iptv::SourceKind::Custom:iptv::SourceKind::Xtream);
+        else if(focus_==int(sources.size()))model.add_source(iptv::SourceKind::Custom);
+        else if(focus_==int(sources.size())+1)model.add_source(iptv::SourceKind::Xtream);
+        else {open_license_=true;feedback.play(audio::Cue::select);}
     }
     if(input.is_pressed(Action::west)&&focus_<int(sources.size())){actions_=true;action_=0;}
 }
@@ -187,15 +190,18 @@ void SourcesHub::draw(ui::Canvas &canvas)const
     ui::text(draw,fonts.semibold,tr("Vos sources"),kMargin,212,47,theme.text);
     ui::text(draw,fonts.regular,tr("Vos playlists et comptes IPTV, réunis dans votre espace."),kMargin,260,22,theme.text_muted);
     std::vector<SavedSource> sources;for(const auto &source:model.saved_sources())if(source.kind>=1&&source.kind<=5&&!source.url.empty())sources.push_back(source);const int first=std::max(0,focus_/2-1)*2;
-    for(int i=first;i<int(sources.size())+2&&i<first+6;++i)
+    for(int i=first;i<int(sources.size())+3&&i<first+6;++i)
     {
         const int slot=i-first;const Rect box{kMargin+(slot%2)*876.f,323+(slot/2)*211.f,852,185};const bool selected=i==focus_;
         draw.bordered_rect(box,15,tone::panel,selected?2:1,selected?tone::accent:theme.outline);
         const bool existing=i<int(sources.size());
-        const std::string title=existing?sources[i].name:i==int(sources.size())?tr("Ajouter une playlist M3U"):tr("Ajouter un compte Xtream");
-        text(draw,fonts,existing?(sources[i].kind==1?"M3U":"XTREAM"):tr("+ AJOUTER"),box.x+28,box.y+40,17,780,tone::accent,true);
+        const bool is_m3u=i==int(sources.size());
+        const bool is_xtream=i==int(sources.size())+1;
+        const std::string title=existing?sources[i].name:is_m3u?tr("Ajouter une playlist M3U"):is_xtream?tr("Ajouter un compte Xtream"):tr("QR Code · Smartphone / Licence");
+        const std::string kicker=existing?(sources[i].kind==1?"M3U":"XTREAM"):(is_m3u||is_xtream)?tr("+ AJOUTER"):tr("PORTAIL WEB");
+        text(draw,fonts,kicker,box.x+28,box.y+40,17,780,tone::accent,true);
         text(draw,fonts,title,box.x+28,box.y+88,30,780,theme.text,true);
-        const std::string detail=existing?(sources[i].id==model.selected_source_id()?tr("✓  Source active · Carré pour gérer"):tr("Croix pour activer · Carré pour gérer")):i==int(sources.size())?tr("Utilisez l’adresse de votre playlist personnelle."):tr("Adresse du serveur, utilisateur et mot de passe.");
+        const std::string detail=existing?(sources[i].id==model.selected_source_id()?tr("✓  Source active · Carré pour gérer"):tr("Croix pour activer · Carré pour gérer")):is_m3u?tr("Utilisez l’adresse de votre playlist personnelle."):is_xtream?tr("Adresse du serveur, utilisateur et mot de passe."):tr("Scannez le QR code pour envoyer vos playlists depuis votre téléphone.");
         text(draw,fonts,detail,box.x+28,box.y+142,21,780,theme.text_muted);
     }
     if(actions_||confirm_remove_)

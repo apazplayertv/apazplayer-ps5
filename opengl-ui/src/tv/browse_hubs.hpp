@@ -33,7 +33,8 @@ class SourcesHub
     void handle(const InputFrame &,ui::Feedback &);void draw(ui::Canvas &)const;
     bool at_top()const{return focus_<2&&!actions_&&!confirm_remove_;}
     bool back(){if(actions_||confirm_remove_){actions_=confirm_remove_=false;return true;}return false;}
+    bool take_open_license(){return std::exchange(open_license_,false);}
  private:
-    Shared &shared_;int focus_=0,action_=0;bool actions_=false,confirm_remove_=false;
+    Shared &shared_;int focus_=0,action_=0;bool actions_=false,confirm_remove_=false,open_license_=false;
 };
 }

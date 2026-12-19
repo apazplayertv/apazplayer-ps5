@@ -267,7 +267,7 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     form_.add_value(kRowMovies, tr("Movies"), "");
     form_.add_value(kRowShows, tr("TV shows"), "");
     form_.add_action(kRowUpdate, tr("Download it again now"));
-    form_.add_action(kRowLicense, "Activation & Licence (MAC)");
+    form_.add_action(kRowLicense, tr("Activation & Licence (MAC)"));
     form_.add_toggle(kRowHideFailed, tr("Hide channels that failed"), settings.hide_failed);
     form_.add_toggle(kRowResume, tr("Start on the last channel"), settings.resume_last);
     form_.add_toggle(kRowPreview, tr("Live previews"), settings.live_preview).description =
@@ -357,6 +357,8 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
             language_choice_ = 3;
         else if (active_lang == "ar")
             language_choice_ = 4;
+        else if (active_lang == "de" || active_lang == "it" || active_lang == "nl")
+            language_choice_ = 5; // Keep PS5 system language for DE/IT/NL
         set_interface_language(static_cast<unsigned>(kQuickLanguages[language_choice_]));
         tabs_.set_tabs({{tr("Accueil")},{tr("TV en direct")},{tr("Films")},{tr("Séries")},{tr("Ma liste")},{tr("Sources")},{tr("Paramètres")}});
     }
@@ -494,10 +496,21 @@ void App::sync_license_qr()
     if (!target.empty())
     {
         const char *lang = interface_language();
-        if (lang && *lang && target.find("lang=") == std::string::npos)
+        if (lang && *lang)
         {
-            target += (target.find('?') == std::string::npos ? "?lang=" : "&lang=");
-            target += lang;
+            const std::size_t lp = target.find("lang=");
+            if (lp != std::string::npos)
+            {
+                const std::size_t end = target.find('&', lp);
+                target.replace(lp + 5,
+                               end == std::string::npos ? std::string::npos : end - (lp + 5),
+                               lang);
+            }
+            else
+            {
+                target += (target.find('?') == std::string::npos ? "?lang=" : "&lang=");
+                target += lang;
+            }
         }
     }
     if (target == license_qr_url_)
@@ -507,10 +520,16 @@ void App::sync_license_qr()
     license_qr_size_ = 0;
     if (target.empty())
         return;
-    uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
+    uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(14)];
     uint8_t temp[sizeof(qr)];
-    if (qrcodegen_encodeText(target.c_str(), temp, qr, qrcodegen_Ecc_LOW, 1, 10,
-                             qrcodegen_Mask_AUTO, true))
+    bool encoded = qrcodegen_encodeText(target.c_str(), temp, qr, qrcodegen_Ecc_LOW, 1, 14,
+                                        qrcodegen_Mask_AUTO, true);
+    if (!encoded && !license_.portal_url.empty() && target != license_.portal_url)
+    {
+        encoded = qrcodegen_encodeText(license_.portal_url.c_str(), temp, qr, qrcodegen_Ecc_LOW,
+                                       1, 14, qrcodegen_Mask_AUTO, true);
+    }
+    if (encoded)
     {
         license_qr_size_ = qrcodegen_getSize(qr);
         license_qr_.resize(static_cast<std::size_t>(license_qr_size_ * license_qr_size_));
@@ -554,12 +573,15 @@ void App::draw_license(ui::Canvas &canvas) const
         const float cell = std::floor(380.0f / (license_qr_size_ + 8));
         const float size = cell * (license_qr_size_ + 8);
         const float left = 310.0f, top = 330.0f;
-        list.rounded_rect({left, top, size, size}, 12, Color::rgb(0xffffff));
+        const float rtl_w = list.rtl_width();
+        const float qr_left = rtl_w > 0.0f ? (rtl_w - (left + size)) : left;
+        gfx::ScopedRtl ltr(list, 0.0f);
+        list.rounded_rect({qr_left, top, size, size}, 12, Color::rgb(0xffffff));
         for (int y = 0; y < license_qr_size_; ++y)
             for (int x = 0; x < license_qr_size_; ++x)
                 if (license_qr_[static_cast<std::size_t>(y * license_qr_size_ + x)])
-                    list.rounded_rect({left + (x + 4) * cell, top + (y + 4) * cell, cell, cell}, 0,
-                                      Color::rgb(0x000000));
+                    list.rounded_rect({qr_left + (x + 4) * cell, top + (y + 4) * cell, cell, cell},
+                                      0, Color::rgb(0x000000));
     }
 
     ui::text(list, fonts.semibold, tr("ADRESSE MAC"), 755, 370, 24, theme.text_muted);
@@ -567,7 +589,7 @@ void App::draw_license(ui::Canvas &canvas) const
              license_.mac_address.empty() ? "..." : license_.mac_address, 755, 430, 50,
              theme.text);
 
-    ui::text(list, fonts.semibold, "DEVICE KEY", 755, 505, 24, theme.text_muted);
+    ui::text(list, fonts.semibold, tr("DEVICE KEY"), 755, 505, 24, theme.text_muted);
     ui::text(list, fonts.mono,
              license_.device_key.empty() ? "------" : license_.device_key, 755, 575, 62,
              tone::accent);
@@ -593,7 +615,7 @@ void App::draw_license(ui::Canvas &canvas) const
     const ui::Hint hints_usable[] = {
         {ui::Button::cross,
          license_.status == "trial" ? tr("Continuer l'essai") : tr("Continuer")},
-        {ui::Button::triangle, tr("Actualiser la licence")}};
+        {ui::Button::triangle, tr("Synchroniser playlists / Actualiser")}};
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 24.0f;
@@ -620,12 +642,15 @@ void App::draw_pairing(ui::Canvas &canvas) const
         const float cell = std::floor(380.0f / (pair_qr_size_ + 8));
         const float size = cell * (pair_qr_size_ + 8);
         const float left = 380.0f, top = 350.0f;
-        list.rounded_rect({left, top, size, size}, 0, Color::rgb(0xffffff));
+        const float rtl_w = list.rtl_width();
+        const float qr_left = rtl_w > 0.0f ? (rtl_w - (left + size)) : left;
+        gfx::ScopedRtl ltr(list, 0.0f);
+        list.rounded_rect({qr_left, top, size, size}, 0, Color::rgb(0xffffff));
         for (int y = 0; y < pair_qr_size_; ++y)
             for (int x = 0; x < pair_qr_size_; ++x)
                 if (pair_qr_[static_cast<size_t>(y * pair_qr_size_ + x)])
-                    list.rounded_rect({left + (x + 4) * cell, top + (y + 4) * cell, cell, cell}, 0,
-                                      Color::rgb(0x000000));
+                    list.rounded_rect({qr_left + (x + 4) * cell, top + (y + 4) * cell, cell, cell},
+                                      0, Color::rgb(0x000000));
     }
     ui::text(list, fonts.semibold, tr("1. Scan to open the remote"), 825, 390, 30, theme.text);
     ui::text(list, fonts.regular, pair_url_.empty() ? tr("Remote unavailable") : pair_url_, 825,
@@ -1013,7 +1038,7 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
         break;
     }
     case kHome:
-        if (input.is_pressed(Action::north))
+        if (input.is_pressed(Action::north) && shared_.model.is_set_up(shared_.model.active_source()))
             search_.open(feedback);
         else
             home_.handle(input, feedback);
@@ -1040,6 +1065,11 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
     }
     case kSources:
         source_hub_.handle(input, feedback);
+        if (source_hub_.take_open_license())
+        {
+            license_open_ = true;
+            platform::license_refresh();
+        }
         break;
     case kVod:
     case kSeries:
@@ -1265,71 +1295,29 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
             low_trial_shown_ = true;
             license_open_ = true;
         }
+        if (license_open_ && !language_open_)
+        {
+            license_poll_timer_ += dt;
+            if (license_poll_timer_ >= 10.0f)
+            {
+                license_poll_timer_ = 0.0f;
+                if (!license_.refreshing)
+                    platform::license_refresh();
+            }
+        }
+        else
+        {
+            license_poll_timer_ = 0.0f;
+        }
         std::vector<platform::RemotePlaylist> remote_pls;
         if (license_.usable && !model.refreshing() && platform::license_take_playlists(&remote_pls))
         {
-            auto esc_json = [](const std::string &s) {
-                std::string r;
-                r.reserve(s.size() + 4);
-                for (unsigned char c : s)
-                {
-                    if (c == '"' || c == '\\')
-                        r.push_back('\\');
-                    r.push_back(c < 32 ? ' ' : static_cast<char>(c));
-                }
-                return r;
-            };
-            int synced = 0;
-            for (const auto &pl : remote_pls)
-            {
-                const int kind = (pl.type == "xtream") ? 2 : (pl.type == "m3u" ? 1 : 0);
-                if (kind == 0)
-                    continue;
-                const std::string &raw_url = (kind == 2) ? pl.server : pl.url;
-                std::int64_t existing_id = 0;
-                bool already_identical = false;
-                for (const auto &s : model.saved_sources())
-                {
-                    if (s.kind != kind)
-                        continue;
-                    if (kind == 2 && s.username == pl.username &&
-                        (s.name == pl.name || s.url.find(raw_url) != std::string::npos ||
-                         raw_url.find(s.url) != std::string::npos))
-                    {
-                        existing_id = s.id;
-                        if (s.password == pl.password && s.name == pl.name)
-                            already_identical = true;
-                        break;
-                    }
-                    if (kind == 1 && (s.url == raw_url || s.name == pl.name))
-                    {
-                        existing_id = s.id;
-                        if (s.url == raw_url && s.name == pl.name)
-                            already_identical = true;
-                        break;
-                    }
-                }
-                if (already_identical)
-                    continue;
-                const std::string pl_name = pl.name.empty() ? "Portal" : pl.name;
-                std::string req = "{\"operation\":\"save\",\"id\":" + std::to_string(existing_id) +
-                                  ",\"kind\":" + std::to_string(kind) +
-                                  ",\"schedule\":0,\"name\":\"" + esc_json(pl_name) +
-                                  "\",\"url\":\"" + esc_json(raw_url) + "\"";
-                if (kind == 2)
-                {
-                    req += ",\"username\":\"" + esc_json(pl.username) +
-                           "\",\"password\":\"" + esc_json(pl.password) + "\"";
-                }
-                req += "}";
-                std::string reply;
-                if (model.remote_sources(req, reply) == 200)
-                    ++synced;
-            }
+            const int synced = model.sync_remote_playlists(remote_pls);
             if (synced > 0)
             {
                 announcements_.push(ui::StatusKind::info, "ApazPlayer Portal",
-                                    std::to_string(synced) + " playlist(s) synced", 6.0f);
+                                    std::to_string(synced) + " " + tr("playlist(s) synchronisée(s)"),
+                                    6.0f);
             }
         }
     }
@@ -1451,6 +1439,8 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
             license_open_ = false;
             if (license_.welcome_pending)
                 platform::license_dismiss_welcome();
+            if (!model.is_set_up(model.active_source()))
+                platform::license_refresh();
         }
         else if (input.is_pressed(Action::north) ||
                  (!license_.usable && input.is_pressed(Action::confirm)))
@@ -1611,7 +1601,9 @@ void App::draw_status(ui::Canvas &canvas) const
 {
     if (license_.ready && license_.status == "trial")
     {
-        const std::string badge = "Essai · " + std::to_string(std::max(0, license_.days_remaining)) + "j";
+        const std::string badge =
+            std::string(tr("Essai")) + " · " + std::to_string(std::max(0, license_.days_remaining)) +
+            tr("j");
         const Rect pill{1378.0f, kHeaderY - 17.0f, 152.0f, 34.0f};
         canvas.list.bordered_rect(pill, 17.0f, tone::accent.with_alpha(0.14f), 1.5f,
                                   tone::accent.with_alpha(0.55f));
@@ -1686,7 +1678,9 @@ void App::draw_language_picker(ui::Canvas &canvas) const
         ui::text(draw,face,readable(face,name),550,row.y+46,27,theme.text);
         if(shared_.settings.interface_language==kQuickLanguages[i])ui::text(draw,fonts.semibold,"✓",1347,row.y+46,26,tone::accent);
     }
-    ui::text(draw,fonts.regular,tr("Croix · Enregistrer     Rond · Annuler"),530,890,21,theme.text_muted);
+    ui::text(draw,fonts.regular,
+             language_first_launch_ ? tr("Croix · Enregistrer") : tr("Croix · Enregistrer     Rond · Annuler"),
+             530,890,21,theme.text_muted);
 }
 
 void App::draw_settings(ui::Canvas &canvas) const
@@ -1716,7 +1710,7 @@ void App::draw_settings(ui::Canvas &canvas) const
         {
             const Rect mc_pill{1492,324,302,38};
             draw.bordered_rect(mc_pill,9,tone::accent.with_alpha(0.12f),1.2f,tone::accent.with_alpha(0.5f));
-            ui::text(draw,fonts.mono,"Code : "+license_.member_code,mc_pill.x+151.f,mc_pill.y+26.f,18,tone::accent,gfx::Align::center);
+            ui::text(draw,fonts.mono,std::string(tr("Code : "))+license_.member_code,mc_pill.x+151.f,mc_pill.y+26.f,18,tone::accent,gfx::Align::center);
         }
         const auto *source=shared_.model.saved_source(shared_.model.selected_source_id());
         const std::string name=source&&shared_.model.is_set_up(shared_.model.active_source())?source->name:tr("Aucune source");
@@ -1738,13 +1732,13 @@ void App::draw_settings(ui::Canvas &canvas) const
         }
         ui::text(draw,fonts.semibold,tr("Lecture et application"),1240,656,26,theme.text);
         const Rect lic_btn{1240,676,554,48},advanced{1240,732,554,48},about{1240,788,554,48},language{1240,844,554,48};
-        std::string lic_label="Activation & Licence (QR / MAC)";
+        std::string lic_label=tr("Activation & Licence (QR / MAC)");
         if(license_.ready)
         {
-            if(license_.status=="active_lifetime")lic_label="Activation & Licence · Actif A vie";
-            else if(license_.status=="active_1y")lic_label="Activation & Licence · Actif 1 An";
-            else if(license_.status=="trial")lic_label="Activation & Licence · Essai "+std::to_string(std::max(0,license_.days_remaining))+"j";
-            else lic_label="Activation & Licence · Expiré";
+            if(license_.status=="active_lifetime")lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Actif À vie");
+            else if(license_.status=="active_1y")lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Actif 1 An");
+            else if(license_.status=="trial")lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Essai")+" "+std::to_string(std::max(0,license_.days_remaining))+tr("j");
+            else lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Expiré");
         }
         draw.bordered_rect(lic_btn,9,settings_focus_==5?tone::accent:tone::accent.with_alpha(0.14f),1.5f,tone::accent.with_alpha(0.6f));
         ui::text(draw,fonts.semibold,lic_label,1261,708,20,settings_focus_==5?tone::ink:tone::accent);
@@ -1848,8 +1842,11 @@ void App::draw_about(ui::Canvas &canvas) const
     {
         const float cell = std::floor(264.0f / (support_qr_size + 6));
         const float qr_px = cell * (support_qr_size + 6);
-        const float qr_left = support_card.x + (support_card.w - qr_px) * 0.5f;
+        const float qr_left_logical = support_card.x + (support_card.w - qr_px) * 0.5f;
         const float qr_top = support_card.y + 62.0f;
+        const float rtl_w = draw.rtl_width();
+        const float qr_left = rtl_w > 0.0f ? (rtl_w - (qr_left_logical + qr_px)) : qr_left_logical;
+        gfx::ScopedRtl ltr(draw, 0.0f);
         draw.rounded_rect({qr_left, qr_top, qr_px, qr_px}, 10, Color::rgb(0xffffff));
         for (int y = 0; y < support_qr_size; ++y)
             for (int x = 0; x < support_qr_size; ++x)

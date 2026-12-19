@@ -23,6 +23,7 @@
 #include "tv/portal.hpp"
 #include "tv/vod.hpp"
 #include "tv/parental.hpp"
+#include "tv/platform.hpp"
 #include "tv/sleep_timer.hpp"
 
 #include <array>
@@ -263,6 +264,7 @@ class Model
     bool set_schedule(std::int64_t id, RefreshSchedule schedule);
     // Called on the menu thread by the authenticated phone remote.
     int remote_sources(std::string_view input, std::string &output);
+    int sync_remote_playlists(const std::vector<platform::RemotePlaylist> &playlists);
     int remote_browse(std::string_view input, std::string &output);
     RemoteBrowseView remote_browse_view(bool snapshot = true) const;
     VodLibrary &vod()

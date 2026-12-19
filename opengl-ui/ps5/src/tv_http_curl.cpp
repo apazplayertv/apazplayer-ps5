@@ -231,13 +231,20 @@ void drive(Request *request, int wait_ms)
 // every 10 ms, so a waiting seek ends the read quickly.
 bool interrupted()
 {
-    if (g_interrupt == nullptr || !pthread_equal(pthread_self(), g_interrupt_thread))
-        return false;
-    const std::int64_t now = now_ms();
-    if (now - g_interrupt_asked_ms < 10)
-        return false;
-    g_interrupt_asked_ms = now;
-    return g_interrupt(g_interrupt_context);
+    bool (*cb)(void *) = nullptr;
+    void *ctx = nullptr;
+    {
+        Guard guard;
+        if (g_interrupt == nullptr || !pthread_equal(pthread_self(), g_interrupt_thread))
+            return false;
+        const std::int64_t now = now_ms();
+        if (now - g_interrupt_asked_ms < 10)
+            return false;
+        g_interrupt_asked_ms = now;
+        cb = g_interrupt;
+        ctx = g_interrupt_context;
+    }
+    return cb(ctx);
 }
 
 // The console gives a socket a 64 KB receive buffer. A sender may have that
@@ -576,6 +583,7 @@ int tv_http_read(int id, void *data, std::size_t size)
 // The calling thread's network waits ask `asked` whether to stop (nullptr: no longer).
 void tv_http_set_interrupt(bool (*asked)(void *), void *context)
 {
+    Guard guard;
     g_interrupt = nullptr;
     g_interrupt_context = context;
     g_interrupt_thread = pthread_self();

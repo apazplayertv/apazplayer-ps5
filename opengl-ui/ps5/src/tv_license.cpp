@@ -3,12 +3,14 @@
 
 #include "tv_license.hpp"
 
+#include "tv/i18n.hpp"
 #include "tv/library.hpp"
 #include "tv/platform.hpp"
 #include "tv_paths.h"
 #include "update_kit/console_curl.h"
 
 #include <curl/curl.h>
+#include <openssl/rand.h>
 
 #include <cstdint>
 #include <cstdio>
@@ -25,9 +27,11 @@ namespace
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.13";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.13 PS5";
+constexpr const char *kAppVersion = "1.0.14";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.14 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
+constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
+constexpr std::int64_t kOfflineGraceSeconds = 72LL * 3600LL;
 
 std::mutex g_lock;
 ptv::platform::LicenseState g_state;
@@ -51,15 +55,26 @@ std::string read_small_file(const std::string &path)
     return out;
 }
 
-void write_small_file(const std::string &path, const std::string &content)
+bool write_small_file(const std::string &path, const std::string &content)
 {
     const std::string tmp = path + ".tmp";
     std::FILE *f = std::fopen(tmp.c_str(), "wb");
     if (!f)
-        return;
-    std::fwrite(content.data(), 1, content.size(), f);
-    std::fclose(f);
-    std::rename(tmp.c_str(), path.c_str());
+        return false;
+    const std::size_t written =
+        content.empty() ? 0 : std::fwrite(content.data(), 1, content.size(), f);
+    const int close_rc = std::fclose(f);
+    if (written != content.size() || close_rc != 0)
+    {
+        std::remove(tmp.c_str());
+        return false;
+    }
+    if (std::rename(tmp.c_str(), path.c_str()) != 0)
+    {
+        std::remove(tmp.c_str());
+        return false;
+    }
+    return true;
 }
 
 std::string ensure_fingerprint()
@@ -71,21 +86,33 @@ std::string ensure_fingerprint()
     if (seed.size() >= 16)
         return seed;
 
-    // Generate a stable console-local pseudo-random hex fingerprint (persisted in app data).
-    std::uint64_t a = ptv::platform::unix_time() ^ (ptv::platform::monotonic_us() << 13);
-    std::uint64_t b = reinterpret_cast<std::uintptr_t>(&g_state) ^ 0x9e3779b97f4a7c15ULL;
-    auto mix = [](std::uint64_t x) {
-        x ^= x >> 30;
-        x *= 0xbf58476d1ce4e5b9ULL;
-        x ^= x >> 27;
-        x *= 0x94d049bb133111ebULL;
-        return x ^ (x >> 31);
-    };
-    a = mix(a);
-    b = mix(b ^ a);
+    // Generate a high-entropy console-local hex fingerprint (persisted in app data).
+    unsigned char rnd[16] = {};
+    if (RAND_bytes(rnd, sizeof(rnd)) != 1)
+    {
+        std::uint64_t a = ptv::platform::unix_time() ^ (ptv::platform::monotonic_us() << 13);
+        std::uint64_t b = reinterpret_cast<std::uintptr_t>(&g_state) ^ 0x9e3779b97f4a7c15ULL;
+        auto mix = [](std::uint64_t x) {
+            x ^= x >> 30;
+            x *= 0xbf58476d1ce4e5b9ULL;
+            x ^= x >> 27;
+            x *= 0x94d049bb133111ebULL;
+            return x ^ (x >> 31);
+        };
+        a = mix(a);
+        b = mix(b ^ a);
+        std::memcpy(rnd, &a, 8);
+        std::memcpy(rnd + 8, &b, 8);
+    }
     char hex[48];
-    std::snprintf(hex, sizeof(hex), "ps5-%016llx%016llx",
-                  static_cast<unsigned long long>(a), static_cast<unsigned long long>(b));
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::memcpy(hex, "ps5-", 4);
+    for (int i = 0; i < 16; ++i)
+    {
+        hex[4 + i * 2] = kHex[(rnd[i] >> 4) & 0x0f];
+        hex[5 + i * 2] = kHex[rnd[i] & 0x0f];
+    }
+    hex[36] = '\0';
     seed = hex;
     write_small_file(path, seed);
     return seed;
@@ -94,31 +121,88 @@ std::string ensure_fingerprint()
 std::string json_get_string(const std::string &json, const char *key)
 {
     const std::string needle = std::string("\"") + key + "\"";
-    std::size_t pos = json.find(needle);
-    if (pos == std::string::npos)
-        return {};
-    pos = json.find(':', pos + needle.size());
-    if (pos == std::string::npos)
-        return {};
-    pos = json.find('"', pos + 1);
-    if (pos == std::string::npos)
-        return {};
-    ++pos;
-    std::string out;
-    while (pos < json.size() && json[pos] != '"')
+    std::size_t search_from = 0;
+    while (search_from < json.size())
     {
-        if (json[pos] == '\\' && pos + 1 < json.size())
+        std::size_t pos = json.find(needle, search_from);
+        if (pos == std::string::npos)
+            return {};
+        std::size_t after_key = pos + needle.size();
+        while (after_key < json.size() && (json[after_key] == ' ' || json[after_key] == '\t'))
+            ++after_key;
+        if (after_key >= json.size() || json[after_key] != ':')
         {
-            ++pos;
-            out.push_back(json[pos]);
+            search_from = pos + needle.size();
+            continue;
         }
-        else
+        std::size_t val = after_key + 1;
+        while (val < json.size() && (json[val] == ' ' || json[val] == '\t' || json[val] == '\r' || json[val] == '\n'))
+            ++val;
+        if (val >= json.size() || json[val] != '"')
+            return {}; // null, number, bool, or object — never bleed into next key
+        ++val;
+        std::string out;
+        while (val < json.size() && json[val] != '"')
         {
-            out.push_back(json[pos]);
+            if (json[val] == '\\' && val + 1 < json.size())
+            {
+                ++val;
+                const char esc = json[val];
+                if (esc == 'n')
+                    out.push_back('\n');
+                else if (esc == 'r')
+                    out.push_back('\r');
+                else if (esc == 't')
+                    out.push_back('\t');
+                else if (esc == 'u' && val + 4 < json.size())
+                {
+                    unsigned int cp = 0;
+                    bool valid_hex = true;
+                    for (int h = 1; h <= 4; ++h)
+                    {
+                        const char ch = json[val + h];
+                        cp <<= 4;
+                        if (ch >= '0' && ch <= '9')
+                            cp |= static_cast<unsigned int>(ch - '0');
+                        else if (ch >= 'a' && ch <= 'f')
+                            cp |= static_cast<unsigned int>(ch - 'a' + 10);
+                        else if (ch >= 'A' && ch <= 'F')
+                            cp |= static_cast<unsigned int>(ch - 'A' + 10);
+                        else
+                            valid_hex = false;
+                    }
+                    if (valid_hex)
+                    {
+                        if (cp < 0x80u)
+                            out.push_back(static_cast<char>(cp));
+                        else if (cp < 0x800u)
+                        {
+                            out.push_back(static_cast<char>(0xc0u | (cp >> 6)));
+                            out.push_back(static_cast<char>(0x80u | (cp & 0x3fu)));
+                        }
+                        else
+                        {
+                            out.push_back(static_cast<char>(0xe0u | (cp >> 12)));
+                            out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3fu)));
+                            out.push_back(static_cast<char>(0x80u | (cp & 0x3fu)));
+                        }
+                        val += 4;
+                    }
+                }
+                else
+                {
+                    out.push_back(esc);
+                }
+            }
+            else
+            {
+                out.push_back(json[val]);
+            }
+            ++val;
         }
-        ++pos;
+        return out;
     }
-    return out;
+    return {};
 }
 
 bool json_get_bool(const std::string &json, const char *key, bool fallback)
@@ -161,7 +245,7 @@ std::size_t curl_write_cb(char *ptr, std::size_t size, std::size_t nmemb, void *
 {
     auto *out = static_cast<std::string *>(userdata);
     const std::size_t total = size * nmemb;
-    if (out->size() + total > 65536)
+    if (out->size() + total > kMaxResponseBytes)
         return 0;
     out->append(ptr, total);
     return total;
@@ -286,6 +370,7 @@ std::vector<ptv::platform::RemotePlaylist> fetch_remote_playlists(const std::str
         headers = curl_slist_append(headers, auth.c_str());
         headers = curl_slist_append(headers, "Accept: application/json");
         curl_easy_setopt(easy, CURLOPT_URL, kPanelPlaylistsUrl);
+        curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
         curl_easy_setopt(easy, CURLOPT_HTTPGET, 1L);
         curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
         curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
@@ -340,10 +425,18 @@ void *handshake_worker(void *)
         const std::lock_guard<std::mutex> guard(g_lock);
         reason = g_next_reason;
     }
-    char counts_buf[192];
+    const char *raw_lang = ptv::interface_language();
+    std::string panel_lang = "en";
+    if (raw_lang)
+    {
+        const std::string l(raw_lang);
+        if (l == "fr" || l == "en" || l == "es" || l == "pt" || l == "ar")
+            panel_lang = l;
+    }
+    char counts_buf[256];
     std::snprintf(counts_buf, sizeof(counts_buf),
-                  ",\"reason\":\"%s\",\"local_sources_count\":%d,\"local_xtream_count\":%d,\"local_m3u_count\":%d",
-                  reason.c_str(), local_total, local_xtream, local_m3u);
+                  ",\"lang\":\"%s\",\"reason\":\"%s\",\"local_sources_count\":%d,\"local_xtream_count\":%d,\"local_m3u_count\":%d",
+                  panel_lang.c_str(), reason.c_str(), local_total, local_xtream, local_m3u);
     const std::string req_body =
         std::string("{\"app_id\":\"apazplayer\",\"hardware_fingerprint\":\"") + fp +
         "\",\"platform\":\"ps5\",\"app_version\":\"" + kAppVersion + "\"" + counts_buf + "}";
@@ -358,6 +451,7 @@ void *handshake_worker(void *)
         headers = curl_slist_append(headers, "Content-Type: application/json");
         headers = curl_slist_append(headers, "Accept: application/json");
         curl_easy_setopt(easy, CURLOPT_URL, kPanelHandshakeUrl);
+        curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
         curl_easy_setopt(easy, CURLOPT_POST, 1L);
         curl_easy_setopt(easy, CURLOPT_POSTFIELDS, req_body.c_str());
         curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(req_body.size()));
@@ -376,22 +470,51 @@ void *handshake_worker(void *)
 
     ptv::platform::LicenseState next;
     bool ok = false;
+    const std::string cache_ts_path = tv_data_file("license_cache_ts.txt");
     if (http_code >= 200 && http_code < 300)
     {
         ok = parse_handshake_into(response, &next);
         if (ok)
+        {
             write_small_file(cache_path, response);
+            write_small_file(cache_ts_path, std::to_string(ptv::platform::unix_time()));
+        }
+    }
+    else if (http_code == 402 || http_code == 403)
+    {
+        // Explicit expired / banned response: never fall back to a stale usable cache.
+        ok = parse_handshake_into(response, &next);
+        next.active = true;
+        next.ready = true;
+        next.refreshing = false;
+        next.usable = false;
+        if (next.status.empty() || next.status == "trial")
+            next.status = (http_code == 403) ? "banned" : "expired";
+        if (next.portal_url.empty())
+            next.portal_url = kDefaultPortalUrl;
+        ok = true;
     }
     if (!ok && !cached.empty())
     {
         ok = parse_handshake_into(cached, &next);
+        if (ok)
+        {
+            const std::string ts_str = read_small_file(cache_ts_path);
+            const std::int64_t cached_at = ts_str.empty() ? 0 : std::atoll(ts_str.c_str());
+            const std::int64_t now_ts = ptv::platform::unix_time();
+            if (cached_at > 0 && now_ts > cached_at && (now_ts - cached_at) > kOfflineGraceSeconds)
+            {
+                next.usable = false;
+                next.error = "Serveur d'activation temporairement injoignable.";
+            }
+        }
     }
     if (!ok)
     {
         next.active = true;
         next.ready = true;
         next.refreshing = false;
-        next.usable = true; // Ne pas bloquer sans réseau si jamais enregistré auparavant
+        next.usable = true; // Ne pas bloquer sans réseau au tout premier démarrage
         next.status = "offline";
         next.portal_url = kDefaultPortalUrl;
         next.error = "Serveur d'activation temporairement injoignable.";
@@ -405,6 +528,9 @@ void *handshake_worker(void *)
     }
 
     const std::lock_guard<std::mutex> guard(g_lock);
+    const bool already_dismissed = g_state.ready && !g_state.welcome_pending;
+    if (already_dismissed)
+        next.welcome_pending = false;
     g_state = next;
     if (!remote_playlists.empty())
     {
