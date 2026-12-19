@@ -618,10 +618,19 @@ void App::draw_license(ui::Canvas &canvas) const
         sub = tr("Activez cette PS5 sur le portail ApazPlayer puis appuyez sur X pour actualiser.");
     else if (license_.status == "trial")
         sub = std::to_string(license_.days_remaining) + " " +
-              tr("jour(s) d'essai restant(s). Ajoutez vos playlists sur le portail ou dans Sources.");
+              tr("jour(s) d'essai restant(s). Scannez cet unique QR Code pour ouvrir votre Espace Membre prive.");
     else
         sub = tr("Gerez votre licence et vos playlists M3U/Xtream a distance depuis le portail.");
-    ui::text(list, fonts.regular, sub, 220, 248, 23, theme.text_muted);
+    ui::text(list, fonts.regular, sub, 220, 248, 22, theme.text_muted);
+
+    // Top-right pill badge ("1 SCAN = TOUT GERER")
+    const std::string top_pill = tr("1 SCAN = TOUT GERER");
+    const float top_pill_w = std::clamp(fonts.semibold.measure(top_pill, 17.0f) + 44.0f, 220.0f, 360.0f);
+    const Rect top_pill_rect{1700.0f - top_pill_w, 168.0f, top_pill_w, 42.0f};
+    list.bordered_rect(top_pill_rect, 21.0f, Color::rgb(0x122d4c).with_alpha(0.85f), 1.5f,
+                       tone::accent.with_alpha(0.65f));
+    ui::text(list, fonts.semibold, top_pill, top_pill_rect.x + 22.0f, top_pill_rect.y + 27.0f,
+             17.0f, tone::accent);
 
     // Helper to draw an un-mirrored QR code even when RTL (Arabic) is active
     const auto draw_qr_box = [&](const std::vector<bool> &modules, int qsize, float left, float top,
@@ -631,66 +640,91 @@ void App::draw_license(ui::Canvas &canvas) const
             return;
         const float cell = std::floor(max_px / (qsize + 6));
         const float size = cell * (qsize + 6);
+        const float offset = std::floor((max_px - size) * 0.5f);
         const float rtl_w = list.rtl_width();
-        const float qr_left = rtl_w > 0.0f ? (rtl_w - (left + size)) : left;
+        const float qr_left = rtl_w > 0.0f ? (rtl_w - (left + offset + size)) : (left + offset);
         gfx::ScopedRtl ltr(list, 0.0f);
-        list.rounded_rect({qr_left, top, size, size}, 12, Color::rgb(0xffffff));
+        list.rounded_rect({qr_left, top + offset, size, size}, 16, Color::rgb(0xffffff));
         for (int y = 0; y < qsize; ++y)
             for (int x = 0; x < qsize; ++x)
                 if (modules[static_cast<std::size_t>(y * qsize + x)])
-                    list.rounded_rect({qr_left + (x + 3) * cell, top + (y + 3) * cell, cell, cell},
+                    list.rounded_rect({qr_left + (x + 3) * cell, top + offset + (y + 3) * cell, cell, cell},
                                       0, Color::rgb(0x06101f));
     };
 
-    // --- LEFT CARD: Portal & License ---
-    const Rect left_card{220, 286, 724, 512};
-    list.bordered_rect(left_card, 20, tone::night.with_alpha(0.55f), 1.5f, theme.outline);
-    const std::string left_badge = tr("1 · PORTAIL & LICENCE");
-    const float left_badge_w = std::clamp(fonts.semibold.measure(left_badge, 18.0f) + 40.0f, 220.0f, 440.0f);
-    list.rounded_rect({252, 316, left_badge_w, 38}, 19, Color::rgb(0x1b2c47));
-    ui::text(list, fonts.semibold, left_badge, 272, 342, 18, Color::rgb(0xc8f4ff));
+    // --- LEFT HERO CARD: Single Unified Member & Activation QR Code ---
+    const Rect qr_card{220, 294, 548, 526};
+    list.bordered_rect(qr_card, 24, tone::accent.with_alpha(0.08f), 2.0f,
+                       tone::accent.with_alpha(0.75f));
 
-    draw_qr_box(license_qr_, license_qr_size_, 252.0f, 382.0f, 256.0f);
+    const std::string qr_badge = tr("ESPACE MEMBRE & ACTIVATION");
+    const float qr_badge_w = std::clamp(fonts.semibold.measure(qr_badge, 17.0f) + 44.0f, 260.0f, 480.0f);
+    const float qr_badge_x = qr_card.x + (qr_card.w - qr_badge_w) * 0.5f;
+    list.rounded_rect({qr_badge_x, 322, qr_badge_w, 40}, 20, tone::accent);
+    ui::text(list, fonts.semibold, qr_badge, qr_badge_x + 22.0f, 348, 17, Color::rgb(0x041322));
 
-    ui::text(list, fonts.semibold, tr("ADRESSE MAC"), 532, 408, 19, theme.text_muted);
+    // Prefer Member Area QR (/vip?code=APZ-XXXXXX&mac=...) with fallback to license_qr_
+    const bool use_member_qr = member_qr_size_ > 0 && !member_qr_.empty();
+    draw_qr_box(use_member_qr ? member_qr_ : license_qr_,
+                use_member_qr ? member_qr_size_ : license_qr_size_,
+                qr_card.x + (qr_card.w - 364.0f) * 0.5f, 384.0f, 364.0f);
+
+    const std::string url_label = "panel.apazplayer.com/vip";
+    const float url_w = fonts.mono.measure(url_label, 21.0f);
+    ui::text(list, fonts.mono, url_label, qr_card.x + (qr_card.w - url_w) * 0.5f, 790, 21,
+             tone::accent);
+
+    // --- RIGHT TOP CARD: Member Code + MAC + Device Key ---
+    const Rect id_card{804, 294, 896, 198};
+    list.bordered_rect(id_card, 24, tone::night.with_alpha(0.65f), 1.8f,
+                       Color::rgb(0xfbbf24).with_alpha(0.55f));
+
+    ui::text(list, fonts.semibold, tr("CODE MEMBRE"), 844, 338, 18, Color::rgb(0xfde68a));
     ui::text(list, fonts.mono,
-             license_.mac_address.empty() ? "..." : license_.mac_address, 532, 446, 30,
+             license_.member_code.empty() ? "..." : license_.member_code, 844, 396, 42,
+             Color::rgb(0xfcd34d));
+    ui::text(list, fonts.regular, tr("Connexion directe en 1 scan"), 844, 452, 19, theme.text_muted);
+
+    // Vertical separator inside ID card
+    list.rounded_rect({1242, 326, 2, 134}, 1, theme.outline);
+
+    ui::text(list, fonts.semibold, tr("ADRESSE MAC"), 1278, 338, 18, theme.text_muted);
+    ui::text(list, fonts.mono,
+             license_.mac_address.empty() ? "..." : license_.mac_address, 1278, 380, 28,
              theme.text);
-
-    ui::text(list, fonts.semibold, tr("DEVICE KEY"), 532, 502, 19, theme.text_muted);
+    ui::text(list, fonts.semibold, tr("DEVICE KEY"), 1278, 444, 18, theme.text_muted);
     ui::text(list, fonts.mono,
-             license_.device_key.empty() ? "------" : license_.device_key, 532, 550, 44,
+             license_.device_key.empty() ? "------" : license_.device_key, 1418, 446, 30,
              tone::accent);
 
-    ui::text(list, fonts.mono, "panel.apazplayer.com/portal", 532, 600, 19, theme.text_muted);
+    // --- RIGHT BOTTOM CARD: 3 Simple Steps ---
+    const Rect steps_card{804, 520, 896, 300};
+    list.bordered_rect(steps_card, 24, tone::night.with_alpha(0.55f), 1.5f, theme.outline);
 
-    ui::paragraph(list, fonts.regular,
-                  tr("Envoyez vos playlists M3U / Xtream & activez votre licence."),
-                  252, 682, 21, 660, 30, theme.text_muted, 2);
+    const struct StepItem {
+        const char *num;
+        const char *title;
+        const char *desc;
+    } steps[3] = {
+        {"1", "Activez votre licence 1 An ou A Vie en 1 clic",
+         "Deblocage immediat sur cette PS5, sans taper a la manette."},
+        {"2", "Envoyez vos playlists M3U / Xtream depuis votre telephone",
+         "Synchronisation automatique chiffree des que vous appuyez sur Triangle."},
+        {"3", "Messagerie directe & suivi prioritaire inclus",
+         "Enregistrez vos coordonnees et echangez avec notre equipe 7j/7."},
+    };
 
-    // --- RIGHT CARD: Member Area & Support (highlighted) ---
-    const Rect right_card{976, 286, 724, 512};
-    list.bordered_rect(right_card, 20, tone::accent.with_alpha(0.08f), 2.0f,
-                       tone::accent.with_alpha(0.75f));
-    const std::string right_badge = tr("ESPACE MEMBRE INCLUS");
-    const float right_badge_w = std::clamp(fonts.semibold.measure(right_badge, 18.0f) + 40.0f, 240.0f, 460.0f);
-    list.rounded_rect({1008, 316, right_badge_w, 38}, 19, tone::accent);
-    ui::text(list, fonts.semibold, right_badge, 1028, 342, 18, Color::rgb(0x041322));
-
-    draw_qr_box(member_qr_, member_qr_size_, 1008.0f, 382.0f, 256.0f);
-
-    const Rect code_box{1292, 416, 376, 134};
-    list.bordered_rect(code_box, 14, tone::night.with_alpha(0.65f), 1.5f,
-                       tone::accent.with_alpha(0.75f));
-    ui::text(list, fonts.semibold, tr("CODE MEMBRE"), 1316, 454, 19, theme.text_muted);
-    ui::text(list, fonts.mono,
-             license_.member_code.empty() ? "..." : license_.member_code, 1316, 516, 38,
-             tone::accent);
-
-    ui::paragraph(list, fonts.regular,
-                  tr("Connectez-vous à votre Espace Membre : avantages exclusifs, offres membres & support prioritaire."),
-                  1008, 676, 20, 660, 29, theme.text, 2);
-    ui::text(list, fonts.mono, "panel.apazplayer.com/support", 1008, 766, 22, tone::accent);
+    float sy = 556.0f;
+    for (int i = 0; i < 3; ++i)
+    {
+        list.bordered_rect({840.0f, sy, 46.0f, 46.0f}, 23.0f,
+                           Color::rgb(0x18416c).with_alpha(0.9f), 1.5f,
+                           tone::accent.with_alpha(0.8f));
+        ui::text(list, fonts.semibold, steps[i].num, 856.0f, sy + 31.0f, 22.0f, tone::accent);
+        ui::text(list, fonts.semibold, tr(steps[i].title), 908.0f, sy + 20.0f, 22.0f, theme.text);
+        ui::text(list, fonts.regular, tr(steps[i].desc), 908.0f, sy + 49.0f, 18.0f, theme.text_muted);
+        sy += 86.0f;
+    }
 
     // Status line (refreshing / error)
     if (license_.refreshing)
