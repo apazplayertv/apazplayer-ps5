@@ -210,6 +210,13 @@ bool PlaybackOsd::load_fonts(const std::string &directory)
     // Subtitle language may differ from every channel name in the catalogue.
     (void)load("noto-sans-east-asian.huifont", east_asian_, fonts_.hand, 5);
     (void)load("noto-sans-korean.huifont", korean_, fonts_.pixel, 6);
+    if (fonts_.hand.font != nullptr && std::strcmp(interface_language(), "ja") == 0)
+    {
+        fonts_.regular = fonts_.hand;
+        fonts_.semibold = fonts_.hand;
+        fonts_.display = fonts_.hand;
+        fonts_.mono = fonts_.hand;
+    }
     {
         std::lock_guard lock(mutex_);
         sheet_ = std::make_unique<PlayerSheet>(fonts_, settings_);

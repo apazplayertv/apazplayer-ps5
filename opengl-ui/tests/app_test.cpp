@@ -131,7 +131,10 @@ class AppTest : public ::testing::Test
 
     void make_app()
     {
-        app_ = std::make_unique<ptv::App>(*model_, font_set().fonts, 7u, ptv::Settings{}, "test");
+        ptv::Settings settings{};
+        settings.language_chosen = true;
+        settings.language_prompt_version = "test";
+        app_ = std::make_unique<ptv::App>(*model_, font_set().fonts, 7u, settings, "test");
         idle(30);
     }
 
@@ -357,7 +360,7 @@ TEST_F(AppTest, LanguagePickerCanCancelAndIsReachableWithoutTriangle)
 }
 TEST_F(AppTest, ArabicMirrorsPhysicalHeaderNavigationAndAllMenuGlyphsExist)
 {
-    struct Entry {const char *key;std::array<const char*,4> texts;};
+    struct Entry {const char *key;std::array<const char*,5> texts;};
     const Entry entries[]={
 #include "tv/translations_cinema.inc"
     };
@@ -369,9 +372,27 @@ TEST_F(AppTest, ArabicMirrorsPhysicalHeaderNavigationAndAllMenuGlyphsExist)
             const auto cp=hui::gfx::next_codepoint(text,&at);
             if(cp>=0x600&&cp<=0x6ff)EXPECT_TRUE(font_set().regular.has_glyph(cp))<<entry.key<<" codepoint "<<cp;
         }
+        const std::string_view ja_text=entry.texts[4];std::size_t ja_at=0;
+        while(ja_at<ja_text.size())
+        {
+            const auto cp=hui::gfx::next_codepoint(ja_text,&ja_at);
+            if(cp>0x20)EXPECT_TRUE(font_set().east_asian.has_glyph(cp))<<entry.key<<" ja codepoint "<<cp;
+        }
     }
     ptv::set_interface_language(8);make_app();press(Action::page_next);ASSERT_EQ(app_->tab(),2);
     move(Direction::up);move(Direction::left);EXPECT_EQ(app_->tab(),7);ptv::set_console_language(1);
+}
+TEST_F(AppTest, StartupLanguagePickerShowsOnUpdateAndSkipsSameVersion)
+{
+    ptv::Settings s{};
+    s.language_chosen = true;
+    s.interface_language = 10; // Japanese
+    s.language_prompt_version = "00.009.002";
+    auto same_ver = std::make_unique<ptv::App>(*model_, font_set().fonts, 7u, s, "00.009.002");
+    EXPECT_FALSE(same_ver->language_picker_open());
+    auto updated = std::make_unique<ptv::App>(*model_, font_set().fonts, 7u, s, "00.009.003");
+    EXPECT_TRUE(updated->language_picker_open());
+    ptv::set_console_language(1);
 }
 TEST_F(AppTest, AboutKeepsLegalNoticesAccessibleWithoutInheritedAcknowledgements)
 {

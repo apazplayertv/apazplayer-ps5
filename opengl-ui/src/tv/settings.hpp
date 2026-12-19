@@ -21,8 +21,9 @@ struct Settings
     int picture_mode = 0;       // Fit, stretch, 4:3, 16:9, fill, 125%, 150%.
     int subtitle_size = 1;      // Small, medium, large.
     int subtitle_color = 0;     // White, yellow, cyan.
-    int interface_language = 0; // 0 follows console, 1..9 en/es/fr/de/it/pt/nl/ar/he.
+    int interface_language = 0; // 0 follows console, 1..10 en/es/fr/de/it/pt/nl/ar/he/ja.
     bool language_chosen = false; // First-launch language picker already completed.
+    std::string language_prompt_version; // App version for which startup language picker was confirmed.
     int theme = 0;              // 0 Ocean, 1 Violet, 2 Forest, 3 Sunset, 4 Rose
     bool larger_text = false;
     bool high_contrast = false;
@@ -35,9 +36,9 @@ struct Settings
     int volume = 100;
     bool audio_normalization = false;
     bool audio_surround = false;
-    // 0: follow interface, 1: original/default, 2..8: fr/en/es/de/it/pt/ar.
+    // 0: follow interface, 1: original/default, 2..9: fr/en/es/de/it/pt/ar/ja.
     int preferred_audio_language = 0;
-    // 0: off, 1: follow interface, 2..8: fr/en/es/de/it/pt/ar.
+    // 0: off, 1: follow interface, 2..9: fr/en/es/de/it/pt/ar/ja.
     int preferred_subtitle_language = 0;
     bool auto_next_episode = true;
     int resolution = kBest;

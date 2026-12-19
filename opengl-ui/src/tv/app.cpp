@@ -110,12 +110,14 @@ std::vector<std::string> clock_choices(bool off)
 constexpr const char *kTabNames[] = {"Home",    "Live TV",  "On demand", "Favorites",
                                      "Sources", "Settings", "About", "Series", "Categories"};
 constexpr int kNavigation[] = {0,1,2,7,3,4,5};
-constexpr int kQuickLanguages[]={1,3,2,6,8,0};
+constexpr int kQuickLanguages[]={1,3,2,6,8,10,0};
+constexpr int kQuickLanguageCount=7;
 const char *language_name(int choice)
 {
     switch(choice){case 1:return "English";case 2:return "Español";case 3:return "Français";
         case 4:return "Deutsch";case 5:return "Italiano";case 6:return "Português";
         case 7:return "Nederlands";case 8:return "العربية";case 9:return "עברית";
+        case 10:return "日本語";
         default:return tr("System language");}
 }
 
@@ -242,14 +244,14 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     form_
         .add_choice(kRowPreferredAudio, tr("Langue audio préférée"),
                     {tr("Suivre l’interface"), tr("Originale"), "Français", "English", "Español",
-                     "Deutsch", "Italiano", "Português", "العربية"},
+                     "Deutsch", "Italiano", "Português", "العربية", "日本語"},
                     settings.preferred_audio_language)
         .description =
         tr("Sélectionne automatiquement cette piste audio au lancement d’un film ou épisode.");
     form_
         .add_choice(kRowPreferredSubtitle, tr("Sous-titres préférés"),
                     {tr("Désactivés"), tr("Suivre l’interface"), "Français", "English", "Español",
-                     "Deutsch", "Italiano", "Português", "العربية"},
+                     "Deutsch", "Italiano", "Português", "العربية", "日本語"},
                     settings.preferred_subtitle_language)
         .description =
         tr("Active automatiquement ces sous-titres au lancement lorsqu’ils sont disponibles.");
@@ -323,7 +325,7 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     form_
         .add_choice(kRowLanguage, tr("Interface language"),
                     {tr("System language"), "English", "Español", "Français", "Deutsch", "Italiano",
-                     "Português", "Nederlands", "العربية", "עברית"},
+                     "Português", "Nederlands", "العربية", "עברית", "日本語"},
                     settings.interface_language)
         .description = tr("Restart to apply language");
     form_.add_choice(kRowTheme, tr("Theme"), {tr("Océan"), tr("Violet"), tr("Forêt"), tr("Coucher de soleil"), tr("Rose")}, settings.theme);
@@ -343,22 +345,37 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     // The viewer's switch; a debug build or a scripted run keeps its own.
     diag::set_enabled(settings.diagnostics);
     form_.set_focus(0);
-    if (!settings.language_chosen)
+    const bool needs_language_prompt =
+        !settings.language_chosen ||
+        (!version_.empty() && settings.language_prompt_version != version_);
+    if (needs_language_prompt)
     {
         language_open_ = true;
         language_first_launch_ = true;
-        language_choice_ = 0; // Default highlight: English
-        const std::string_view active_lang = interface_language();
-        if (active_lang == "fr")
-            language_choice_ = 1;
-        else if (active_lang == "es")
-            language_choice_ = 2;
-        else if (active_lang == "pt")
-            language_choice_ = 3;
-        else if (active_lang == "ar")
-            language_choice_ = 4;
-        else if (active_lang == "de" || active_lang == "it" || active_lang == "nl")
-            language_choice_ = 5; // Keep PS5 system language for DE/IT/NL
+        language_choice_ = -1;
+        if (settings.language_chosen)
+        {
+            for (int i = 0; i < kQuickLanguageCount; ++i)
+                if (kQuickLanguages[i] == settings.interface_language)
+                    language_choice_ = i;
+        }
+        if (language_choice_ < 0)
+        {
+            language_choice_ = 0; // Default highlight: English
+            const std::string_view active_lang = interface_language();
+            if (active_lang == "fr")
+                language_choice_ = 1;
+            else if (active_lang == "es")
+                language_choice_ = 2;
+            else if (active_lang == "pt")
+                language_choice_ = 3;
+            else if (active_lang == "ar")
+                language_choice_ = 4;
+            else if (active_lang == "ja")
+                language_choice_ = 5;
+            else if (active_lang == "de" || active_lang == "it" || active_lang == "nl")
+                language_choice_ = 6; // Keep PS5 system language for DE/IT/NL
+        }
         set_interface_language(static_cast<unsigned>(kQuickLanguages[language_choice_]));
         tabs_.set_tabs({{tr("Accueil")},{tr("TV en direct")},{tr("Films")},{tr("Séries")},{tr("Ma liste")},{tr("Sources")},{tr("Paramètres")}});
     }
@@ -1403,7 +1420,7 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
         }
         else if (input.nav == Direction::down)
         {
-            language_choice_ = std::min(5, language_choice_ + 1);
+            language_choice_ = std::min(kQuickLanguageCount - 1, language_choice_ + 1);
             set_interface_language(static_cast<unsigned>(kQuickLanguages[language_choice_]));
             tabs_.set_tabs({{tr("Accueil")},{tr("TV en direct")},{tr("Films")},{tr("Séries")},{tr("Ma liste")},{tr("Sources")},{tr("Paramètres")}});
         }
@@ -1416,8 +1433,10 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
             form_.set_choice(kRowLanguage, chosen);
             const bool was_first = language_first_launch_;
             shared_.settings.language_chosen = true;
+            shared_.settings.language_prompt_version = version_;
             settings_changed_ = true;
             apply_settings();
+            sync_license_qr();
             language_open_ = false;
             language_first_launch_ = false;
             feedback.play(audio::Cue::select);
@@ -1647,7 +1666,7 @@ void App::handle_settings_home(const InputFrame &input,ui::Feedback &feedback)
     }
     if((input.is_pressed(Action::confirm)&&settings_focus_==8)||input.is_pressed(Action::north))
     {
-        language_choice_=0;for(int i=0;i<6;++i)if(kQuickLanguages[i]==shared_.settings.interface_language)language_choice_=i;
+        language_choice_=0;for(int i=0;i<kQuickLanguageCount;++i)if(kQuickLanguages[i]==shared_.settings.interface_language)language_choice_=i;
         language_open_=true;return;
     }
     if(!input.is_pressed(Action::confirm))return;
@@ -1670,13 +1689,13 @@ void App::draw_language_picker(ui::Canvas &canvas) const
     draw.bordered_rect({490,164,940,764},20,tone::panel,1,theme.outline);
     ui::text(draw,fonts.semibold,tr("Choisir la langue"),530,224,36,theme.text);
     ui::text(draw,fonts.regular,tr("Appliquée immédiatement"),530,265,21,theme.text_muted);
-    for(int i=0;i<6;++i)
+    for(int i=0;i<kQuickLanguageCount;++i)
     {
-        const Rect row{520,291+i*87.f,880,73};
+        const Rect row{520,291+i*75.f,880,64};
         if(i==language_choice_)draw.bordered_rect(row,10,tone::accent.with_alpha(.16f),2,tone::accent);
         const std::string name=language_name(kQuickLanguages[i]);const auto &face=face_for(fonts,fonts.semibold,name);
-        ui::text(draw,face,readable(face,name),550,row.y+46,27,theme.text);
-        if(shared_.settings.interface_language==kQuickLanguages[i])ui::text(draw,fonts.semibold,"✓",1347,row.y+46,26,tone::accent);
+        ui::text(draw,face,readable(face,name),550,row.y+42,26,theme.text);
+        if(shared_.settings.interface_language==kQuickLanguages[i])ui::text(draw,fonts.semibold,"✓",1347,row.y+42,25,tone::accent);
     }
     ui::text(draw,fonts.regular,
              language_first_launch_ ? tr("Croix · Enregistrer") : tr("Croix · Enregistrer     Rond · Annuler"),
@@ -1816,14 +1835,23 @@ void App::draw_about(ui::Canvas &canvas) const
     ui::paragraph(draw,fonts.regular,tr("Retrouvez vos chaînes, films et séries dans une interface conçue pour votre confort."),144,587,25,1120,38,theme.text_muted,3);
     ui::paragraph(draw,fonts.regular,tr("ApazPlayer ne fournit aucun programme. Ajoutez votre propre source dans Sources. Vos favoris et vos réglages restent sur cette console."),144,696,22,1120,33,theme.text_muted,3);
 
-    // Support & Help QR code card (apazplayer.com/support)
+    // Support & Help QR code card (apazplayer.com/support?lang=...)
+    static std::string support_qr_url;
     static int support_qr_size = 0;
     static std::vector<bool> support_qr;
-    if (support_qr_size == 0)
+    const char *active_lang = interface_language();
+    const std::string support_target =
+        (active_lang && *active_lang)
+            ? std::string("https://apazplayer.com/support?lang=") + active_lang
+            : std::string("https://apazplayer.com/support");
+    if (support_qr_url != support_target)
     {
+        support_qr_url = support_target;
+        support_qr_size = 0;
+        support_qr.clear();
         uint8_t temp[qrcodegen_BUFFER_LEN_FOR_VERSION(5)];
         uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(5)];
-        if (qrcodegen_encodeText("https://apazplayer.com/support", temp, qr,
+        if (qrcodegen_encodeText(support_target.c_str(), temp, qr,
                                  qrcodegen_Ecc_MEDIUM, 1, 5, qrcodegen_Mask_AUTO, true))
         {
             support_qr_size = qrcodegen_getSize(qr);

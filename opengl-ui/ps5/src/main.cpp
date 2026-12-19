@@ -391,20 +391,34 @@ bool run_menu(ptv::Model &model, ptv::Settings *settings, const LastPlayback &la
     // their files the names fall back to what the four can write.
     // Those two are tens of megabytes: each is loaded when the list first
     // shows a name that needs it (see the frame loop), not at every menu.
+    const ui::FontRef latin_regular = fonts.regular;
+    const ui::FontRef latin_semibold = fonts.semibold;
+    const ui::FontRef latin_display = fonts.display;
+    ui::FontRef east_asian_ref{};
     fonts.pixel = fonts.mono;
     fonts.hand = fonts.regular;
     bool east_asian_loaded = false;
     bool korean_loaded = false;
-    const auto load_wide_faces = [&]()
+    const auto load_wide_faces = [&](bool need_east_asian)
     {
-        if (!east_asian_loaded && model.uses_east_asian())
+        if (!east_asian_loaded && (model.uses_east_asian() || need_east_asian))
         {
             east_asian_loaded = true;
             const std::int64_t began = sys::monotonic_us();
             const bool ok = load_font(renderer, "noto-sans-east-asian.huifont", &east_asian,
-                                      &fonts.hand, settings->larger_text);
+                                      &east_asian_ref, settings->larger_text);
+            if (ok)
+                fonts.hand = east_asian_ref;
             say("[TV] Chinese and Japanese face loaded=%d in %lld ms", ok ? 1 : 0,
                 static_cast<long long>((sys::monotonic_us() - began) / 1000));
+        }
+        if (east_asian_ref.font != nullptr)
+        {
+            const bool is_ja = std::strcmp(ptv::interface_language(), "ja") == 0;
+            fonts.regular = is_ja ? east_asian_ref : latin_regular;
+            fonts.semibold = is_ja ? east_asian_ref : latin_semibold;
+            fonts.display = is_ja ? east_asian_ref : latin_display;
+            fonts.hand = east_asian_ref;
         }
         if (!korean_loaded && model.uses_korean())
         {
@@ -514,7 +528,8 @@ bool run_menu(ptv::Model &model, ptv::Settings *settings, const LastPlayback &la
         float portal_age = 0;
         while (!chosen)
         {
-            load_wide_faces(); // two flags a frame; a list in another script arrives at any time
+            load_wide_faces(std::strcmp(ptv::interface_language(), "ja") == 0 ||
+                            app.language_picker_open()); // load CJK face for Japanese UI/picker or CJK lists
             const std::int64_t now = sys::monotonic_us();
             // Animation time is start-to-start (one full frame), and a hitch
             // must not teleport the animations.

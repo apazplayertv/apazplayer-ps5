@@ -141,7 +141,7 @@ TEST(InterfaceLanguage, EveryEntryHasAllTranslationsAndUnknownTextSurvives)
     ptv::set_console_language(1);
 }
 
-struct CinemaTranslation { const char *key;std::array<const char*,4> texts; };
+struct CinemaTranslation { const char *key;std::array<const char*,5> texts; };
 const CinemaTranslation cinema_translations[]={
 #include "tv/translations_cinema.inc"
 };
@@ -151,10 +151,10 @@ TEST(InterfaceLanguage,CinemaCatalogueCoversAllFiveLanguagesAndPreservesMetadata
     for(const auto &entry:cinema_translations)
     {
         EXPECT_TRUE(keys.insert(entry.key).second);
-        for(int choice:{1,2,3,6,8})
+        for(int choice:{1,2,3,6,8,10})
         {
             ptv::set_interface_language(choice);
-            const char *expected=choice==3?entry.key:entry.texts[choice==2?1:choice==6?2:choice==8?3:0];
+            const char *expected=choice==3?entry.key:entry.texts[choice==2?1:choice==6?2:choice==8?3:choice==10?4:0];
             ASSERT_NE(expected,nullptr);EXPECT_NE(*expected,0);EXPECT_STREQ(ptv::tr(entry.key),expected);
             EXPECT_EQ(placeholders(entry.key),placeholders(expected));
             EXPECT_STREQ(ptv::tr("FR-HDR - Provider Title (2026)"),"FR-HDR - Provider Title (2026)");

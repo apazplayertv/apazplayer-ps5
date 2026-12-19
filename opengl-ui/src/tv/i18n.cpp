@@ -14,7 +14,7 @@ namespace
 std::atomic<unsigned> selected{0};
 unsigned console_index = 0;
 constexpr bool kRtlReady = true;
-constexpr const char *codes[] = {"en", "es", "fr", "de", "it", "pt", "nl", "ar", "he"};
+constexpr const char *codes[] = {"en", "es", "fr", "de", "it", "pt", "nl", "ar", "he", "ja"};
 } // namespace
 
 void set_console_language(int language)
@@ -24,6 +24,9 @@ void set_console_language(int language)
     unsigned index = 0;
     switch (language)
     {
+    case 0:
+        index = 9;
+        break;
     case 3:
     case 20:
         index = 1;
@@ -58,11 +61,12 @@ void set_console_language(int language)
 void set_interface_language(unsigned choice)
 {
     const unsigned index = choice ? choice - 1 : console_index;
-    selected.store(index < 9 && (index < 7 || kRtlReady) ? index : 0);
+    selected.store(index < 10 && (index < 7 || index == 9 || kRtlReady) ? index : 0);
 }
 bool interface_rtl()
 {
-    return selected.load() >= 7;
+    const unsigned index = selected.load();
+    return index == 7 || index == 8;
 }
 
 const char *interface_language()
@@ -76,14 +80,22 @@ const char *tr(const char *english)
     if (!english)
         return "";
     // Cinema screens use their original French labels as stable keys.
-    static const std::map<std::string_view, std::array<const char *,4>, std::less<>> cinema = {
+    static const std::map<std::string_view, std::array<const char *, 5>, std::less<>> cinema = {
 #include "tv/translations_cinema.inc"
     };
     if (const auto found = cinema.find(english); found != cinema.end())
     {
         if (index == 2)
             return found->first.data();
-        return found->second[index == 1 ? 1 : index == 5 ? 2 : index == 7 ? 3 : 0];
+        return found->second[index == 1 ? 1 : index == 5 ? 2 : index == 7 ? 3 : index == 9 ? 4 : 0];
+    }
+    if (index == 9)
+    {
+        static const std::map<std::string_view, const char *, std::less<>> ja_entries = {
+#include "tv/translations_ja.inc"
+        };
+        const auto found = ja_entries.find(english);
+        return found == ja_entries.end() ? english : found->second;
     }
     if (!index)
         return english;
