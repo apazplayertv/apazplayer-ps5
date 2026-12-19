@@ -490,7 +490,16 @@ void App::set_pairing_info(std::string url, std::string code, unsigned seconds, 
 
 void App::sync_license_qr()
 {
-    const std::string &target = !license_.qr_url.empty() ? license_.qr_url : license_.portal_url;
+    std::string target = !license_.qr_url.empty() ? license_.qr_url : license_.portal_url;
+    if (!target.empty())
+    {
+        const char *lang = interface_language();
+        if (lang && *lang && target.find("lang=") == std::string::npos)
+        {
+            target += (target.find('?') == std::string::npos ? "?lang=" : "&lang=");
+            target += lang;
+        }
+    }
     if (target == license_qr_url_)
         return;
     license_qr_url_ = target;
