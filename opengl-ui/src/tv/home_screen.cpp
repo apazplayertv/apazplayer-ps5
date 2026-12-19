@@ -199,7 +199,14 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
     else if(input.nav==Direction::down)row_=std::min(int(shelves_.size())-1,row_+1);
     if(row_<0)
     {
-        if(!featured_.empty())
+        const bool no_source=!shared_.model.is_set_up(shared_.model.active_source());
+        if(no_source)
+        {
+            if(input.nav==Direction::left)hero_action_=0;
+            else if(input.nav==Direction::right)hero_action_=1;
+            else if(input.is_pressed(Action::north)){license_requested_=true;return;}
+        }
+        else if(!featured_.empty())
         {
             if(input.is_pressed(Action::jump_next)||input.is_pressed(Action::jump_prev))
                 hero_=(hero_+(input.is_pressed(Action::jump_next)?1:int(featured_.size())-1))%int(featured_.size());
@@ -212,7 +219,12 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
         }
         if(input.is_pressed(Action::confirm))
         {
-            if(!shared_.model.is_set_up(shared_.model.active_source())){sources_requested_=true;return;}
+            if(no_source)
+            {
+                if(hero_action_==1)license_requested_=true;
+                else sources_requested_=true;
+                return;
+            }
             if(featured_.empty()){library_requested_=true;library_kind_=0;return;}
             if(hero_action_==0)activate(featured_[hero_],feedback);
             else if(hero_action_==1){shared_.model.toggle_cinema_favorite(featured_[hero_]);update();}
@@ -363,6 +375,15 @@ void HomeScreen::draw(ui::Canvas &canvas) const
     draw.rounded_rect(watch,9,tone::accent);
     if(row_<0&&hero_action_==0)draw.bordered_rect(watch.inset(-5),12,kClear,2,kWhite);
     ui::text(draw,fonts.semibold,item?tr("▶  Regarder"):no_source?tr("Ajouter une source"):tr("Explorer les films"),watch.x+22,watch.y+39,24,tone::ink);
+    if(no_source)
+    {
+        const std::string qr_label=tr("QR Code · Smartphone / Licence");
+        const float qr_w=std::max(360.f,fonts.semibold.measure(qr_label,23)+52.f);
+        const Rect qr_btn{watch.x+watch.w+20.f,hero.y+407,qr_w,60};
+        draw.rounded_rect(qr_btn,9,kWhite.with_alpha(.14f));
+        if(row_<0&&hero_action_==1)draw.bordered_rect(qr_btn.inset(-5),12,kClear,2,kWhite);
+        ui::text(draw,fonts.semibold,qr_label,qr_btn.x+24,qr_btn.y+39,23,theme.text);
+    }
     if(item)
     {
         for(int action=1;action<=2;++action)

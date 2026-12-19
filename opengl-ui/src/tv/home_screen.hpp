@@ -20,6 +20,7 @@ class HomeScreen
     void draw_saved(ui::Canvas &) const;
     std::vector<std::string> image_urls() const;
     bool take_sources_requested(){return std::exchange(sources_requested_,false);}
+    bool take_license_requested(){return std::exchange(license_requested_,false);}
     bool take_library_requested(){return std::exchange(library_requested_,false);}
     int requested_library_kind() const{return library_kind_;}
   private:
@@ -38,7 +39,7 @@ class HomeScreen
     unsigned revision_=~0u, cinema_revision_=~0u;
     std::uint64_t day_=~std::uint64_t(0);
     std::int64_t source_=-1;
-    bool sources_requested_=false,library_requested_=false,saved_mode_=false,details_open_=false;
+    bool sources_requested_=false,license_requested_=false,library_requested_=false,saved_mode_=false,details_open_=false;
     int library_kind_=0;
     Model::HomeItem detail_item_;
     std::string requested_details_;

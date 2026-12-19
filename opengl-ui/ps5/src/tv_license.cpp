@@ -25,8 +25,8 @@ namespace
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.10";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.10 PS5";
+constexpr const char *kAppVersion = "1.0.12";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.12 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 
 std::mutex g_lock;
@@ -35,6 +35,7 @@ std::vector<ptv::platform::RemotePlaylist> g_pending_playlists;
 bool g_playlists_ready = false;
 bool g_started = false;
 bool g_worker_busy = false;
+std::string g_next_reason = "startup";
 
 std::string read_small_file(const std::string &path)
 {
@@ -334,10 +335,15 @@ void *handshake_worker(void *)
     const int local_xtream = (lib_xtream > legacy_xtream) ? lib_xtream : legacy_xtream;
     const int local_m3u = (lib_m3u > legacy_m3u) ? lib_m3u : legacy_m3u;
     const int local_total = local_xtream + local_m3u + lib_other;
-    char counts_buf[128];
+    std::string reason = "startup";
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        reason = g_next_reason;
+    }
+    char counts_buf[192];
     std::snprintf(counts_buf, sizeof(counts_buf),
-                  ",\"local_sources_count\":%d,\"local_xtream_count\":%d,\"local_m3u_count\":%d",
-                  local_total, local_xtream, local_m3u);
+                  ",\"reason\":\"%s\",\"local_sources_count\":%d,\"local_xtream_count\":%d,\"local_m3u_count\":%d",
+                  reason.c_str(), local_total, local_xtream, local_m3u);
     const std::string req_body =
         std::string("{\"app_id\":\"apazplayer\",\"hardware_fingerprint\":\"") + fp +
         "\",\"platform\":\"ps5\",\"app_version\":\"" + kAppVersion + "\"" + counts_buf + "}";
@@ -434,6 +440,7 @@ void start_license_check()
             return;
         g_started = true;
         g_worker_busy = true;
+        g_next_reason = "startup";
         g_state.active = true;
         g_state.refreshing = true;
     }
@@ -474,6 +481,7 @@ void license_refresh()
         if (g_worker_busy)
             return;
         g_worker_busy = true;
+        g_next_reason = "refresh";
         g_state.refreshing = true;
     }
     spawn_worker();

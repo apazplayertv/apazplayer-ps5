@@ -293,6 +293,7 @@ class App
     tween::Spring search_focus_;
     bool legal_open_=false;
     bool language_open_=false;
+    bool language_first_launch_=false;
     int language_choice_=0;
     bool settings_advanced_=false;
     int settings_focus_=0,settings_theme_focus_=0;

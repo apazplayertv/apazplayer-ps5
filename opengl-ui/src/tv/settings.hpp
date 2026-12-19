@@ -22,6 +22,7 @@ struct Settings
     int subtitle_size = 1;      // Small, medium, large.
     int subtitle_color = 0;     // White, yellow, cyan.
     int interface_language = 0; // 0 follows console, 1..9 en/es/fr/de/it/pt/nl/ar/he.
+    bool language_chosen = false; // First-launch language picker already completed.
     int theme = 0;              // 0 Ocean, 1 Violet, 2 Forest, 3 Sunset, 4 Rose
     bool larger_text = false;
     bool high_contrast = false;

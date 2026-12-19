@@ -79,10 +79,11 @@ const char *tr(const char *english)
     static const std::map<std::string_view, std::array<const char *,4>, std::less<>> cinema = {
 #include "tv/translations_cinema.inc"
     };
-    if(const auto found=cinema.find(english);found!=cinema.end() && (index<3 || index==5 || index==7))
+    if (const auto found = cinema.find(english); found != cinema.end())
     {
-        if(index==2)return found->first.data();
-        return found->second[index==1?1:index==5?2:index==7?3:0];
+        if (index == 2)
+            return found->first.data();
+        return found->second[index == 1 ? 1 : index == 5 ? 2 : index == 7 ? 3 : 0];
     }
     if (!index)
         return english;

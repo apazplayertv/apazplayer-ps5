@@ -110,7 +110,7 @@ std::vector<std::string> clock_choices(bool off)
 constexpr const char *kTabNames[] = {"Home",    "Live TV",  "On demand", "Favorites",
                                      "Sources", "Settings", "About", "Series", "Categories"};
 constexpr int kNavigation[] = {0,1,2,7,3,4,5};
-constexpr int kQuickLanguages[]={0,3,1,2,6,8};
+constexpr int kQuickLanguages[]={1,3,2,6,8,0};
 const char *language_name(int choice)
 {
     switch(choice){case 1:return "English";case 2:return "Español";case 3:return "Français";
@@ -343,6 +343,23 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     // The viewer's switch; a debug build or a scripted run keeps its own.
     diag::set_enabled(settings.diagnostics);
     form_.set_focus(0);
+    if (!settings.language_chosen)
+    {
+        language_open_ = true;
+        language_first_launch_ = true;
+        language_choice_ = 0; // Default highlight: English
+        const std::string_view active_lang = interface_language();
+        if (active_lang == "fr")
+            language_choice_ = 1;
+        else if (active_lang == "es")
+            language_choice_ = 2;
+        else if (active_lang == "pt")
+            language_choice_ = 3;
+        else if (active_lang == "ar")
+            language_choice_ = 4;
+        set_interface_language(static_cast<unsigned>(kQuickLanguages[language_choice_]));
+        tabs_.set_tabs({{tr("Accueil")},{tr("TV en direct")},{tr("Films")},{tr("Séries")},{tr("Ma liste")},{tr("Sources")},{tr("Paramètres")}});
+    }
     form_top_ = form_.focus();
     form_.focus_row(kRowMotion);
 
@@ -505,22 +522,22 @@ void App::draw_license(ui::Canvas &canvas) const
 
     const bool blocking = license_.ready && !license_.usable;
     const std::string heading = blocking
-                                    ? "Essai 14 jours termine - Activation requise"
+                                    ? tr("Essai 14 jours termine - Activation requise")
                                     : (license_.status == "active_lifetime"
-                                           ? "ApazPlayer - Licence A vie active"
+                                           ? tr("ApazPlayer - Licence A vie active")
                                            : (license_.status == "active_1y"
-                                                  ? "ApazPlayer - Licence 1 An active"
-                                                  : "ApazPlayer - Essai gratuit 14 jours"));
+                                                  ? tr("ApazPlayer - Licence 1 An active")
+                                                  : tr("ApazPlayer - Essai gratuit 14 jours")));
     ui::text(list, fonts.display, heading, 310, 225, 44, theme.text);
 
     std::string sub;
     if (blocking)
-        sub = "Activez cette PS5 sur le portail ApazPlayer puis appuyez sur X pour actualiser.";
+        sub = tr("Activez cette PS5 sur le portail ApazPlayer puis appuyez sur X pour actualiser.");
     else if (license_.status == "trial")
-        sub = "Il reste " + std::to_string(license_.days_remaining) +
-              " jour(s) d'essai. Vous pouvez activer votre MAC des maintenant.";
+        sub = std::to_string(license_.days_remaining) + " " +
+              tr("jour(s) d'essai restant(s). Ajoutez vos playlists sur le portail ou dans Sources.");
     else
-        sub = "Gerez votre licence et vos playlists M3U/Xtream a distance depuis le portail.";
+        sub = tr("Gerez votre licence et vos playlists M3U/Xtream a distance depuis le portail.");
     ui::text(list, fonts.regular, sub, 310, 275, 25, theme.text_muted);
 
     if (license_qr_size_ > 0)
@@ -536,9 +553,9 @@ void App::draw_license(ui::Canvas &canvas) const
                                       Color::rgb(0x000000));
     }
 
-    ui::text(list, fonts.semibold, "ADRESSE MAC", 755, 370, 24, theme.text_muted);
+    ui::text(list, fonts.semibold, tr("ADRESSE MAC"), 755, 370, 24, theme.text_muted);
     ui::text(list, fonts.mono,
-             license_.mac_address.empty() ? "Chargement..." : license_.mac_address, 755, 430, 50,
+             license_.mac_address.empty() ? "..." : license_.mac_address, 755, 430, 50,
              theme.text);
 
     ui::text(list, fonts.semibold, "DEVICE KEY", 755, 505, 24, theme.text_muted);
@@ -547,25 +564,27 @@ void App::draw_license(ui::Canvas &canvas) const
              tone::accent);
 
     ui::text(list, fonts.regular,
-             "Portail : " + (license_.portal_url.empty()
-                                 ? std::string("https://panel.apazplayer.com/portal")
-                                 : license_.portal_url),
+             std::string(tr("Portail : ")) + (license_.portal_url.empty()
+                                                  ? std::string("https://panel.apazplayer.com/portal")
+                                                  : license_.portal_url),
              755, 650, 24, theme.text_muted);
 
     if (!license_.member_code.empty())
         ui::text(list, fonts.mono,
-                 "Code Membre : " + license_.member_code + "  ·  apazplayer.com/support",
+                 std::string(tr("Code Membre : ")) + license_.member_code + "  ·  apazplayer.com/support",
                  755, 696, 22, tone::accent);
 
     if (license_.refreshing)
-        ui::text(list, fonts.semibold, "Verification de la licence en cours...", 755, 748, 24,
+        ui::text(list, fonts.semibold, tr("Verification de la licence en cours..."), 755, 748, 24,
                  tone::accent);
     else if (!license_.error.empty())
-        ui::text(list, fonts.regular, license_.error, 755, 748, 24, Color::rgb(0xfb7185));
+        ui::text(list, fonts.regular, tr(license_.error.c_str()), 755, 748, 24, Color::rgb(0xfb7185));
 
-    const ui::Hint hints_blocking[] = {{ui::Button::cross, "J'ai active - Actualiser"}};
-    const ui::Hint hints_trial[] = {{ui::Button::cross, "J'ai active - Actualiser"},
-                                    {ui::Button::circle, "Continuer l'essai"}};
+    const ui::Hint hints_blocking[] = {{ui::Button::cross, tr("J'ai active - Actualiser")}};
+    const ui::Hint hints_usable[] = {
+        {ui::Button::cross,
+         license_.status == "trial" ? tr("Continuer l'essai") : tr("Continuer")},
+        {ui::Button::triangle, tr("Actualiser la licence")}};
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 24.0f;
@@ -574,7 +593,7 @@ void App::draw_license(ui::Canvas &canvas) const
     if (blocking)
         draw_hint_row(list, fonts, hints_blocking, 1, 310, 1200, layout);
     else
-        draw_hint_row(list, fonts, hints_trial, 2, 310, 1200, layout);
+        draw_hint_row(list, fonts, hints_usable, 2, 310, 1200, layout);
 }
 
 void App::draw_pairing(ui::Canvas &canvas) const
@@ -865,19 +884,6 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
     Model &model = shared_.model;
     if(current_page_==kAbout && input.is_pressed(Action::back) && legal_open_){legal_open_=false;return;}
     if(current_page_==kAbout && (input.is_pressed(Action::confirm)||input.is_pressed(Action::west))){legal_open_=!legal_open_;return;}
-    if(language_open_)
-    {
-        if(input.is_pressed(Action::back)){language_open_=false;return;}
-        if(input.nav==Direction::up)language_choice_=std::max(0,language_choice_-1);
-        if(input.nav==Direction::down)language_choice_=std::min(5,language_choice_+1);
-        if(input.is_pressed(Action::confirm))
-        {
-            form_.set_choice(kRowLanguage,kQuickLanguages[language_choice_]);apply_settings();
-            language_open_=false;feedback.play(audio::Cue::select);
-            shared_.toasts.push(ui::StatusKind::info,tr("Langue enregistrée. Relancez ApazPlayer pour l’appliquer."));
-        }
-        return;
-    }
     if (current_page_ == kSources &&
         (sources_.choosing_user_agent() || sources_.choosing_timing()))
     {
@@ -1004,6 +1010,11 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
             home_.handle(input, feedback);
         if (home_.take_sources_requested())
             show_tab(kSources, true);
+        if (home_.take_license_requested())
+        {
+            license_open_ = true;
+            platform::license_refresh();
+        }
         if (home_.take_library_requested())
             show_tab(home_.requested_library_kind()==1 ? kSeries : kVod, true);
         break;
@@ -1385,17 +1396,57 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
             }
         }
     }
+    else if (language_open_)
+    {
+        if (input.nav == Direction::up)
+        {
+            language_choice_ = std::max(0, language_choice_ - 1);
+            set_interface_language(static_cast<unsigned>(kQuickLanguages[language_choice_]));
+            tabs_.set_tabs({{tr("Accueil")},{tr("TV en direct")},{tr("Films")},{tr("Séries")},{tr("Ma liste")},{tr("Sources")},{tr("Paramètres")}});
+        }
+        else if (input.nav == Direction::down)
+        {
+            language_choice_ = std::min(5, language_choice_ + 1);
+            set_interface_language(static_cast<unsigned>(kQuickLanguages[language_choice_]));
+            tabs_.set_tabs({{tr("Accueil")},{tr("TV en direct")},{tr("Films")},{tr("Séries")},{tr("Ma liste")},{tr("Sources")},{tr("Paramètres")}});
+        }
+        else if (input.is_pressed(Action::confirm) ||
+                 (language_first_launch_ && input.is_pressed(Action::back)))
+        {
+            const int chosen = kQuickLanguages[language_choice_];
+            set_interface_language(static_cast<unsigned>(chosen));
+            tabs_.set_tabs({{tr("Accueil")},{tr("TV en direct")},{tr("Films")},{tr("Séries")},{tr("Ma liste")},{tr("Sources")},{tr("Paramètres")}});
+            form_.set_choice(kRowLanguage, chosen);
+            const bool was_first = language_first_launch_;
+            shared_.settings.language_chosen = true;
+            settings_changed_ = true;
+            apply_settings();
+            language_open_ = false;
+            language_first_launch_ = false;
+            feedback.play(audio::Cue::select);
+            if (!was_first)
+                shared_.toasts.push(ui::StatusKind::info, tr("Langue appliquée."));
+        }
+        else if (input.is_pressed(Action::back))
+        {
+            set_interface_language(static_cast<unsigned>(shared_.settings.interface_language));
+            tabs_.set_tabs({{tr("Accueil")},{tr("TV en direct")},{tr("Films")},{tr("Séries")},{tr("Ma liste")},{tr("Sources")},{tr("Paramètres")}});
+            language_open_ = false;
+        }
+    }
     else if (license_open_)
     {
-        if (input.is_pressed(Action::confirm))
-        {
-            platform::license_refresh();
-        }
-        else if (input.is_pressed(Action::back) && license_.usable)
+        if (license_.usable &&
+            (input.is_pressed(Action::confirm) || input.is_pressed(Action::back)))
         {
             license_open_ = false;
             if (license_.welcome_pending)
                 platform::license_dismiss_welcome();
+        }
+        else if (input.is_pressed(Action::north) ||
+                 (!license_.usable && input.is_pressed(Action::confirm)))
+        {
+            platform::license_refresh();
         }
     }
     else if (pairing_open_)
@@ -1617,7 +1668,7 @@ void App::draw_language_picker(ui::Canvas &canvas) const
     draw.rounded_rect({0,0,1920,1080},0,tone::night.with_alpha(.91f));
     draw.bordered_rect({490,164,940,764},20,tone::panel,1,theme.outline);
     ui::text(draw,fonts.semibold,tr("Choisir la langue"),530,224,36,theme.text);
-    ui::text(draw,fonts.regular,tr("Au prochain démarrage"),530,265,21,theme.text_muted);
+    ui::text(draw,fonts.regular,tr("Appliquée immédiatement"),530,265,21,theme.text_muted);
     for(int i=0;i<6;++i)
     {
         const Rect row{520,291+i*87.f,880,73};
@@ -2164,7 +2215,6 @@ void App::draw(Frame &frame, bool themed) const
 
     // What floats: glass over the screens.
     ui::Canvas over{frame.overlay, shared_.fonts, glass_texture_, shared_.clock};
-    draw_language_picker(over);
     shared_.toasts.draw(over);
     announcements_.draw(over);
     search_.draw(over);
@@ -2194,6 +2244,7 @@ void App::draw(Frame &frame, bool themed) const
         draw_pairing(over);
     if (license_open_)
         draw_license(over);
+    draw_language_picker(over);
     frame.glass = !frame.overlay.empty();
     if (intro_ >= 0.0f)
         draw_intro(over);

@@ -37,7 +37,13 @@ Settings load_settings(const std::string &data_dir)
         else if (std::sscanf(line, "subtitle_color=%d", &value) == 1)
             settings.subtitle_color = value >= 0 && value <= 4 ? value : 0;
         else if (std::sscanf(line, "interface_language=%d", &value) == 1)
+        {
             settings.interface_language = value >= 0 && value <= 9 ? value : 0;
+            if (settings.interface_language != 0)
+                settings.language_chosen = true;
+        }
+        else if (std::sscanf(line, "language_chosen=%d", &value) == 1)
+            settings.language_chosen = value != 0;
         else if (std::sscanf(line, "theme=%d", &value) == 1)
             settings.theme = value >= 0 && value <= 4 ? value : 0;
         else if (std::sscanf(line, "larger_text=%d", &value) == 1)
@@ -99,7 +105,9 @@ bool save_settings(const std::string &data_dir, const Settings &settings)
                  std::clamp(settings.preferred_audio_language, 0, 8),
                  std::clamp(settings.preferred_subtitle_language, 0, 8),
                  settings.auto_next_episode ? 1 : 0);
-    std::fprintf(file, "interface_language=%d\n", std::clamp(settings.interface_language, 0, 9));
+    std::fprintf(file, "interface_language=%d\nlanguage_chosen=%d\n",
+                 std::clamp(settings.interface_language, 0, 9),
+                 settings.language_chosen ? 1 : 0);
     std::fprintf(file, "theme=%d\nlarger_text=%d\nhigh_contrast=%d\nscreensaver_minutes=%d\n",
                  std::clamp(settings.theme, 0, 4), settings.larger_text ? 1 : 0,
                  settings.high_contrast ? 1 : 0,
