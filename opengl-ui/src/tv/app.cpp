@@ -1304,11 +1304,12 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
     if (platform::license_poll(&license_))
     {
         sync_license_qr();
+        static bool trial_prompt_shown = false;
         if (license_.ready && (!license_.usable || license_.welcome_pending))
             license_open_ = true;
-        else if (license_.ready && license_.status == "trial" && license_.days_remaining <= 3 &&
-                 !low_trial_shown_)
+        else if (license_.ready && license_.status == "trial" && !trial_prompt_shown)
         {
+            trial_prompt_shown = true;
             low_trial_shown_ = true;
             license_open_ = true;
         }
