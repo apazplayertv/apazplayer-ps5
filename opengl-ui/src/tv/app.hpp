@@ -282,6 +282,9 @@ class App
     std::string license_qr_url_;
     std::vector<bool> license_qr_;
     int license_qr_size_ = 0;
+    std::string member_qr_url_;
+    std::vector<bool> member_qr_;
+    int member_qr_size_ = 0;
     bool license_open_ = false;
     bool low_trial_shown_ = false;
     float license_poll_timer_ = 0.0f;

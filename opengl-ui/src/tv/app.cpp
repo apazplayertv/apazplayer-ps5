@@ -509,51 +509,89 @@ void App::set_pairing_info(std::string url, std::string code, unsigned seconds, 
 
 void App::sync_license_qr()
 {
+    const char *lang = interface_language();
+    const std::string lang_str = (lang && *lang) ? std::string(lang) : std::string("en");
+
+    // 1. Portal / License QR code
     std::string target = !license_.qr_url.empty() ? license_.qr_url : license_.portal_url;
+    if (target.empty())
+        target = "https://panel.apazplayer.com/portal";
     if (!target.empty())
     {
-        const char *lang = interface_language();
-        if (lang && *lang)
+        const std::size_t lp = target.find("lang=");
+        if (lp != std::string::npos)
         {
-            const std::size_t lp = target.find("lang=");
-            if (lp != std::string::npos)
+            const std::size_t end = target.find('&', lp);
+            target.replace(lp + 5,
+                           end == std::string::npos ? std::string::npos : end - (lp + 5),
+                           lang_str);
+        }
+        else
+        {
+            target += (target.find('?') == std::string::npos ? "?lang=" : "&lang=");
+            target += lang_str;
+        }
+    }
+    if (target != license_qr_url_)
+    {
+        license_qr_url_ = target;
+        license_qr_.clear();
+        license_qr_size_ = 0;
+        if (!target.empty())
+        {
+            uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(14)];
+            uint8_t temp[sizeof(qr)];
+            bool encoded = qrcodegen_encodeText(target.c_str(), temp, qr, qrcodegen_Ecc_LOW, 1, 14,
+                                                qrcodegen_Mask_AUTO, true);
+            if (!encoded && !license_.portal_url.empty() && target != license_.portal_url)
             {
-                const std::size_t end = target.find('&', lp);
-                target.replace(lp + 5,
-                               end == std::string::npos ? std::string::npos : end - (lp + 5),
-                               lang);
+                encoded = qrcodegen_encodeText(license_.portal_url.c_str(), temp, qr,
+                                               qrcodegen_Ecc_LOW, 1, 14, qrcodegen_Mask_AUTO, true);
             }
-            else
+            if (encoded)
             {
-                target += (target.find('?') == std::string::npos ? "?lang=" : "&lang=");
-                target += lang;
+                license_qr_size_ = qrcodegen_getSize(qr);
+                license_qr_.resize(static_cast<std::size_t>(license_qr_size_ * license_qr_size_));
+                for (int y = 0; y < license_qr_size_; ++y)
+                    for (int x = 0; x < license_qr_size_; ++x)
+                        license_qr_[static_cast<std::size_t>(y * license_qr_size_ + x)] =
+                            qrcodegen_getModule(qr, x, y);
             }
         }
     }
-    if (target == license_qr_url_)
-        return;
-    license_qr_url_ = target;
-    license_qr_.clear();
-    license_qr_size_ = 0;
-    if (target.empty())
-        return;
-    uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(14)];
-    uint8_t temp[sizeof(qr)];
-    bool encoded = qrcodegen_encodeText(target.c_str(), temp, qr, qrcodegen_Ecc_LOW, 1, 14,
-                                        qrcodegen_Mask_AUTO, true);
-    if (!encoded && !license_.portal_url.empty() && target != license_.portal_url)
+
+    // 2. Member Area / Support QR code (1-scan direct login with Member Code + MAC + lang)
+    std::string member_target;
+    if (!license_.member_code.empty())
     {
-        encoded = qrcodegen_encodeText(license_.portal_url.c_str(), temp, qr, qrcodegen_Ecc_LOW,
-                                       1, 14, qrcodegen_Mask_AUTO, true);
+        member_target = "https://panel.apazplayer.com/vip?code=" + license_.member_code;
+        if (!license_.mac_address.empty())
+            member_target += "&mac=" + license_.mac_address;
+        member_target += "&lang=" + lang_str;
     }
-    if (encoded)
+    else
     {
-        license_qr_size_ = qrcodegen_getSize(qr);
-        license_qr_.resize(static_cast<std::size_t>(license_qr_size_ * license_qr_size_));
-        for (int y = 0; y < license_qr_size_; ++y)
-            for (int x = 0; x < license_qr_size_; ++x)
-                license_qr_[static_cast<std::size_t>(y * license_qr_size_ + x)] =
-                    qrcodegen_getModule(qr, x, y);
+        member_target = "https://panel.apazplayer.com/support?lang=" + lang_str;
+    }
+    if (member_target != member_qr_url_)
+    {
+        member_qr_url_ = member_target;
+        member_qr_.clear();
+        member_qr_size_ = 0;
+        uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(14)];
+        uint8_t temp[sizeof(qr)];
+        if (qrcodegen_encodeText(member_target.c_str(), temp, qr, qrcodegen_Ecc_MEDIUM, 1, 14,
+                                 qrcodegen_Mask_AUTO, true) ||
+            qrcodegen_encodeText(member_target.c_str(), temp, qr, qrcodegen_Ecc_LOW, 1, 14,
+                                 qrcodegen_Mask_AUTO, true))
+        {
+            member_qr_size_ = qrcodegen_getSize(qr);
+            member_qr_.resize(static_cast<std::size_t>(member_qr_size_ * member_qr_size_));
+            for (int y = 0; y < member_qr_size_; ++y)
+                for (int x = 0; x < member_qr_size_; ++x)
+                    member_qr_[static_cast<std::size_t>(y * member_qr_size_ + x)] =
+                        qrcodegen_getModule(qr, x, y);
+        }
     }
 }
 
@@ -563,7 +601,7 @@ void App::draw_license(ui::Canvas &canvas) const
     const auto &fonts = canvas.fonts;
     const auto &theme = shared_.theme;
     list.rounded_rect({0, 0, kWidth, kHeight}, 0, tone::night.with_alpha(0.92f));
-    draw_glass(canvas, theme, {240, 140, 1440, 800}, 28);
+    draw_glass(canvas, theme, {160, 120, 1600, 840}, 28);
 
     const bool blocking = license_.ready && !license_.usable;
     const std::string heading = blocking
@@ -573,7 +611,7 @@ void App::draw_license(ui::Canvas &canvas) const
                                            : (license_.status == "active_1y"
                                                   ? tr("ApazPlayer - Licence 1 An active")
                                                   : tr("ApazPlayer - Essai gratuit 14 jours")));
-    ui::text(list, fonts.display, heading, 310, 225, 44, theme.text);
+    ui::text(list, fonts.display, heading, 220, 200, 44, theme.text);
 
     std::string sub;
     if (blocking)
@@ -583,50 +621,83 @@ void App::draw_license(ui::Canvas &canvas) const
               tr("jour(s) d'essai restant(s). Ajoutez vos playlists sur le portail ou dans Sources.");
     else
         sub = tr("Gerez votre licence et vos playlists M3U/Xtream a distance depuis le portail.");
-    ui::text(list, fonts.regular, sub, 310, 275, 25, theme.text_muted);
+    ui::text(list, fonts.regular, sub, 220, 248, 23, theme.text_muted);
 
-    if (license_qr_size_ > 0)
+    // Helper to draw an un-mirrored QR code even when RTL (Arabic) is active
+    const auto draw_qr_box = [&](const std::vector<bool> &modules, int qsize, float left, float top,
+                                 float max_px)
     {
-        const float cell = std::floor(380.0f / (license_qr_size_ + 8));
-        const float size = cell * (license_qr_size_ + 8);
-        const float left = 310.0f, top = 330.0f;
+        if (qsize <= 0 || modules.empty())
+            return;
+        const float cell = std::floor(max_px / (qsize + 6));
+        const float size = cell * (qsize + 6);
         const float rtl_w = list.rtl_width();
         const float qr_left = rtl_w > 0.0f ? (rtl_w - (left + size)) : left;
         gfx::ScopedRtl ltr(list, 0.0f);
         list.rounded_rect({qr_left, top, size, size}, 12, Color::rgb(0xffffff));
-        for (int y = 0; y < license_qr_size_; ++y)
-            for (int x = 0; x < license_qr_size_; ++x)
-                if (license_qr_[static_cast<std::size_t>(y * license_qr_size_ + x)])
-                    list.rounded_rect({qr_left + (x + 4) * cell, top + (y + 4) * cell, cell, cell},
-                                      0, Color::rgb(0x000000));
-    }
+        for (int y = 0; y < qsize; ++y)
+            for (int x = 0; x < qsize; ++x)
+                if (modules[static_cast<std::size_t>(y * qsize + x)])
+                    list.rounded_rect({qr_left + (x + 3) * cell, top + (y + 3) * cell, cell, cell},
+                                      0, Color::rgb(0x06101f));
+    };
 
-    ui::text(list, fonts.semibold, tr("ADRESSE MAC"), 755, 370, 24, theme.text_muted);
+    // --- LEFT CARD: Portal & License ---
+    const Rect left_card{220, 286, 724, 512};
+    list.bordered_rect(left_card, 20, tone::night.with_alpha(0.55f), 1.5f, theme.outline);
+    const std::string left_badge = tr("1 · PORTAIL & LICENCE");
+    const float left_badge_w = std::clamp(fonts.semibold.measure(left_badge, 18.0f) + 40.0f, 220.0f, 440.0f);
+    list.rounded_rect({252, 316, left_badge_w, 38}, 19, Color::rgb(0x1b2c47));
+    ui::text(list, fonts.semibold, left_badge, 272, 342, 18, Color::rgb(0xc8f4ff));
+
+    draw_qr_box(license_qr_, license_qr_size_, 252.0f, 382.0f, 256.0f);
+
+    ui::text(list, fonts.semibold, tr("ADRESSE MAC"), 532, 408, 19, theme.text_muted);
     ui::text(list, fonts.mono,
-             license_.mac_address.empty() ? "..." : license_.mac_address, 755, 430, 50,
+             license_.mac_address.empty() ? "..." : license_.mac_address, 532, 446, 30,
              theme.text);
 
-    ui::text(list, fonts.semibold, tr("DEVICE KEY"), 755, 505, 24, theme.text_muted);
+    ui::text(list, fonts.semibold, tr("DEVICE KEY"), 532, 502, 19, theme.text_muted);
     ui::text(list, fonts.mono,
-             license_.device_key.empty() ? "------" : license_.device_key, 755, 575, 62,
+             license_.device_key.empty() ? "------" : license_.device_key, 532, 550, 44,
              tone::accent);
 
-    ui::text(list, fonts.regular,
-             std::string(tr("Portail : ")) + (license_.portal_url.empty()
-                                                  ? std::string("https://panel.apazplayer.com/portal")
-                                                  : license_.portal_url),
-             755, 650, 24, theme.text_muted);
+    ui::text(list, fonts.mono, "panel.apazplayer.com/portal", 532, 600, 19, theme.text_muted);
 
-    if (!license_.member_code.empty())
-        ui::text(list, fonts.mono,
-                 std::string(tr("Code Membre : ")) + license_.member_code + "  ·  apazplayer.com/support",
-                 755, 696, 22, tone::accent);
+    ui::paragraph(list, fonts.regular,
+                  tr("Envoyez vos playlists M3U / Xtream & activez votre licence."),
+                  252, 682, 21, 660, 30, theme.text_muted, 2);
 
+    // --- RIGHT CARD: Member Area & Support (highlighted) ---
+    const Rect right_card{976, 286, 724, 512};
+    list.bordered_rect(right_card, 20, tone::accent.with_alpha(0.08f), 2.0f,
+                       tone::accent.with_alpha(0.75f));
+    const std::string right_badge = tr("ESPACE MEMBRE INCLUS");
+    const float right_badge_w = std::clamp(fonts.semibold.measure(right_badge, 18.0f) + 40.0f, 240.0f, 460.0f);
+    list.rounded_rect({1008, 316, right_badge_w, 38}, 19, tone::accent);
+    ui::text(list, fonts.semibold, right_badge, 1028, 342, 18, Color::rgb(0x041322));
+
+    draw_qr_box(member_qr_, member_qr_size_, 1008.0f, 382.0f, 256.0f);
+
+    const Rect code_box{1292, 416, 376, 134};
+    list.bordered_rect(code_box, 14, tone::night.with_alpha(0.65f), 1.5f,
+                       tone::accent.with_alpha(0.75f));
+    ui::text(list, fonts.semibold, tr("CODE MEMBRE"), 1316, 454, 19, theme.text_muted);
+    ui::text(list, fonts.mono,
+             license_.member_code.empty() ? "..." : license_.member_code, 1316, 516, 38,
+             tone::accent);
+
+    ui::paragraph(list, fonts.regular,
+                  tr("Connectez-vous à votre Espace Membre : avantages exclusifs, offres membres & support prioritaire."),
+                  1008, 676, 20, 660, 29, theme.text, 2);
+    ui::text(list, fonts.mono, "panel.apazplayer.com/support", 1008, 766, 22, tone::accent);
+
+    // Status line (refreshing / error)
     if (license_.refreshing)
-        ui::text(list, fonts.semibold, tr("Verification de la licence en cours..."), 755, 748, 24,
+        ui::text(list, fonts.semibold, tr("Verification de la licence en cours..."), 220, 836, 21,
                  tone::accent);
     else if (!license_.error.empty())
-        ui::text(list, fonts.regular, tr(license_.error.c_str()), 755, 748, 24, Color::rgb(0xfb7185));
+        ui::text(list, fonts.regular, tr(license_.error.c_str()), 220, 836, 21, Color::rgb(0xfb7185));
 
     const ui::Hint hints_blocking[] = {{ui::Button::cross, tr("J'ai active - Actualiser")}};
     const ui::Hint hints_usable[] = {
@@ -637,11 +708,11 @@ void App::draw_license(ui::Canvas &canvas) const
     layout.size = 34.0f;
     layout.text_size = 24.0f;
     layout.font = &fonts.semibold;
-    layout.cy = 855.0f;
+    layout.cy = 894.0f;
     if (blocking)
-        draw_hint_row(list, fonts, hints_blocking, 1, 310, 1200, layout);
+        draw_hint_row(list, fonts, hints_blocking, 1, 220, 1400, layout);
     else
-        draw_hint_row(list, fonts, hints_usable, 2, 310, 1200, layout);
+        draw_hint_row(list, fonts, hints_usable, 2, 220, 1400, layout);
 }
 
 void App::draw_pairing(ui::Canvas &canvas) const
@@ -1836,15 +1907,15 @@ void App::draw_about(ui::Canvas &canvas) const
     ui::paragraph(draw,fonts.regular,tr("Retrouvez vos chaînes, films et séries dans une interface conçue pour votre confort."),144,587,25,1120,38,theme.text_muted,3);
     ui::paragraph(draw,fonts.regular,tr("ApazPlayer ne fournit aucun programme. Ajoutez votre propre source dans Sources. Vos favoris et vos réglages restent sur cette console."),144,696,22,1120,33,theme.text_muted,3);
 
-    // Support & Help QR code card (apazplayer.com/support?lang=...)
+    // Support & Help QR code card (panel.apazplayer.com/support?lang=...)
     static std::string support_qr_url;
     static int support_qr_size = 0;
     static std::vector<bool> support_qr;
     const char *active_lang = interface_language();
     const std::string support_target =
         (active_lang && *active_lang)
-            ? std::string("https://apazplayer.com/support?lang=") + active_lang
-            : std::string("https://apazplayer.com/support");
+            ? std::string("https://panel.apazplayer.com/support?lang=") + active_lang
+            : std::string("https://panel.apazplayer.com/support");
     if (support_qr_url != support_target)
     {
         support_qr_url = support_target;
