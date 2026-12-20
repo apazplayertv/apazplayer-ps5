@@ -1905,10 +1905,10 @@ TEST_F(VodTest, PosterGridNavigatesRowsAndIncompleteLastRow)
     EXPECT_EQ(model.view.vod_focus, 1);
     EXPECT_FALSE(screen.at_top());
     move(hui::Direction::down);
-    EXPECT_EQ(model.view.vod_focus, 6);
+    EXPECT_EQ(model.view.vod_focus, 7);
     EXPECT_FALSE(screen.at_top());
     move(hui::Direction::down);
-    EXPECT_EQ(model.view.vod_focus, 11);
+    EXPECT_EQ(model.view.vod_focus, 12);
     move(hui::Direction::right);
     EXPECT_EQ(model.view.vod_focus, 12);
     move(hui::Direction::right, true);

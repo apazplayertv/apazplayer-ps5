@@ -49,7 +49,7 @@ int VodScreen::columns() const
 {
     return shared_.model.view.vod_kind < 0                                      ? 2
            : shared_.model.view.vod_kind == static_cast<int>(VodKind::episodes) ? 1
-                                                                                : 5;
+                                                                                : 6;
 }
 int VodScreen::page_size() const
 {
@@ -112,8 +112,6 @@ void VodScreen::enter_kind(VodKind kind)
     }
     view.vod_all=true;
     toolbar_focused_=view.vod_kind!=int(VodKind::episodes);
-    sidebar_focused_=false;
-    toolbar_focus_=0;
     enter();
 }
 void VodScreen::enter()
@@ -304,15 +302,6 @@ void VodScreen::sync()
     revision_ = vod.revision();
     model_revision_ = model.revision();
     counts_revision_ = model.search_revision();
-    if (view.vod_kind == static_cast<int>(VodKind::movies) ||
-        view.vod_kind == static_cast<int>(VodKind::series))
-    {
-        rebuild_category_choices();
-        if (!sidebar_focused_)
-            sync_sidebar_focus();
-    }
-    else
-        sidebar_focused_ = false;
 }
 void VodScreen::update()
 {
@@ -352,9 +341,9 @@ bool VodScreen::back()
         filters_open_ = false;
         return true;
     }
-    if (sidebar_focused_)
+    if (categories_open_)
     {
-        sidebar_focused_ = false;
+        categories_open_ = false;
         return true;
     }
     if (letters_focused_)
@@ -390,6 +379,11 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
 {
     auto &model = shared_.model;
     auto &view = model.view;
+    if (categories_open_)
+    {
+        handle_categories(input, feedback);
+        return;
+    }
     if (filters_open_)
     {
         handle_filters(input);
@@ -410,45 +404,26 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
             return;
         details_open_ = false;
     }
-    if (columns() > 1 && !letters_focused_ && sidebar_focused_)
-    {
-        handle_sidebar(input, feedback);
-        return;
-    }
     if(columns()>1 && !letters_focused_)
     {
         if(toolbar_focused_)
         {
-            if(input.nav==Direction::left)
-            {
-                if(toolbar_focus_==0 && !category_choices_.empty())
-                {
-                    toolbar_focused_=false;
-                    sidebar_focused_=true;
-                    sync_sidebar_focus();
-                    feedback.play(audio::Cue::focus);
-                    return;
-                }
-                toolbar_focus_=std::max(0,toolbar_focus_-1);
-            }
-            if(input.nav==Direction::right)toolbar_focus_=std::min(1,toolbar_focus_+1);
+            if(input.nav==Direction::left)toolbar_focus_=std::max(0,toolbar_focus_-1);
+            if(input.nav==Direction::right)toolbar_focus_=std::min(2,toolbar_focus_+1);
             if(input.nav==Direction::down){toolbar_focused_=false;return;}
             if(input.is_pressed(Action::confirm))
             {
                 if(toolbar_focus_==0)model.ask_vod_query();
+                else if(toolbar_focus_==1)
+                {
+                    open_categories();
+                }
                 else {filters_open_=true;filter_focus_=0;}
             }
             return;
         }
         if(input.nav==Direction::up && view.vod_focus<columns())
         {toolbar_focused_=true;return;}
-        if(input.nav==Direction::left && (view.vod_focus%columns())==0 && !category_choices_.empty())
-        {
-            sidebar_focused_=true;
-            sync_sidebar_focus();
-            feedback.play(audio::Cue::focus);
-            return;
-        }
     }
     if (input.is_pressed(Action::r3) && view.vod_kind >= 0)
     {
@@ -698,21 +673,17 @@ void VodScreen::draw(ui::Canvas &canvas) const
             std::to_string(total_pages) + "  ·  " + group_digits(rows_.size());
         ui::text(draw, fonts.semibold, page_label, 1824.0f, 259.0f, 20.0f, muted, gfx::Align::right);
     }
-    if(view.vod_kind!=int(VodKind::episodes) && view.vod_kind>=0)
+    if(view.vod_kind!=int(VodKind::episodes))
     {
-        draw_sidebar(canvas);
-        const Rect boxes[]={{528,286,780,56},{1326,286,498,56}};
-        const std::string sort_label =
-            std::string(tr("Trier")) + " · " +
-            std::string(tr(kSorts[std::clamp(view.vod_sort,0,kSortCount-1)]));
+        const Rect boxes[]={{96,290,762,63},{880,290,524,63},{1426,290,398,63}};
         const std::string labels[]={view.vod_query.empty()?tr("Rechercher un titre…"):view.vod_query,
-            sort_label};
-        for(int i=0;i<2;++i)
+            view.vod_category.empty()?tr("Toutes les catégories"):view.vod_category,
+            std::string(tr(kSorts[std::clamp(view.vod_sort,0,kSortCount-1)]))};
+        for(int i=0;i<3;++i)
         {
-            const bool focused = toolbar_focused_ && toolbar_focus_ == i;
-            draw.bordered_rect(boxes[i],10,focused?tone::panel_lit:tone::panel,focused?2:1,focused?tone::accent:theme.outline);
-            const auto &font=face_for(fonts,focused?fonts.semibold:fonts.regular,labels[i]);
-            ui::text(draw,font,font.font->fit(readable(font,labels[i]),21,boxes[i].w-40),boxes[i].x+20,boxes[i].y+36,21,focused?white:muted);
+            draw.bordered_rect(boxes[i],9,tone::panel,toolbar_focused_&&toolbar_focus_==i?2:1,toolbar_focused_&&toolbar_focus_==i?tone::accent:theme.outline);
+            const auto &font=face_for(fonts,fonts.regular,labels[i]);
+            ui::text(draw,font,font.font->fit(readable(font,labels[i]),22,boxes[i].w-40),boxes[i].x+20,boxes[i].y+40,22,muted);
         }
     }
     const auto poster = [&](const Row &row, Rect box, bool selected)
@@ -780,15 +751,15 @@ void VodScreen::draw(ui::Canvas &canvas) const
     }
     else if (columns() > 1)
     {
-        draw.push_clip({520,356,1312,620});
+        draw.push_clip({kMargin,366,1728,615});
         const int first=std::max(0,view.vod_focus/columns())*columns();
         for(int i=first;i<int(rows_.size())&&i<first+page_size();++i)
         {
             const auto &row=rows_[i];const int slot=i-first;
-            const float x=528.f+(slot%columns())*264.f,y=366.f+(slot/columns())*412.f;
-            poster(row,{x,y,240,324},i==view.vod_focus&&!toolbar_focused_&&!sidebar_focused_);
+            const float x=kMargin+(slot%columns())*292.f,y=385+(slot/columns())*448.f;
+            poster(row,{x,y,268,350},i==view.vod_focus&&!toolbar_focused_);
             const auto &font=face_for(fonts,fonts.semibold,row.text);
-            ui::paragraph(draw,font,readable(font,row.text),x,y+354,20,240,25,white,2);
+            ui::paragraph(draw,font,readable(font,row.text),x,y+383,22,268,27,white,2);
         }
         draw.pop_clip();
     }
@@ -812,16 +783,17 @@ void VodScreen::draw(ui::Canvas &canvas) const
         ui::text(draw, fonts.regular,
                  model.vod().busy() || model.vod().requested() ? tr("Loading…")
                                                                : tr("No matching titles"),
-                 columns() > 1 && view.vod_kind >= 0 ? 528.0f : kMargin, 400, 28, muted);
+                 kMargin, 370, 30, muted);
     const auto status = model.vod().status();
-    if(rows_.empty())ui::text(draw, fonts.regular, fonts.regular.font->fit(status, 19, 1050),
-                              columns() > 1 && view.vod_kind >= 0 ? 528.0f : kMargin, 951, 19,
-                              muted);
+    if(rows_.empty())ui::text(draw, fonts.regular, fonts.regular.font->fit(status, 19, 1050), kMargin, 951, 19,
+             muted);
 
     if (details_open_)
         draw_details(canvas);
     if (filters_open_)
         draw_filters(canvas);
+    if (categories_open_)
+        draw_categories(canvas);
 }
 void VodScreen::draw_letters(ui::Canvas &canvas) const
 {
@@ -848,19 +820,6 @@ void VodScreen::draw_letters(ui::Canvas &canvas) const
 }
 int VodScreen::hints(ui::Hint *out, int capacity) const
 {
-    if (sidebar_focused_)
-    {
-        const ui::Hint hints[] = {{ui::Button::cross, tr("Choisir")},
-                                  {ui::Button::touchpad, tr("Épingler")},
-                                  {ui::Button::square, tr("Masquer / Réafficher")},
-                                  {ui::Button::triangle,
-                                   categories_show_hidden_ ? tr("Masquer les cachées")
-                                                           : tr("Voir masquées")},
-                                  {ui::Button::circle, tr("Back")}};
-        const int count = std::min(capacity, static_cast<int>(std::size(hints)));
-        std::copy_n(hints, count, out);
-        return count;
-    }
     if (letters_focused_)
     {
         const ui::Hint hints[] = {{ui::Button::dpad, tr("Choose letter")},
@@ -1104,17 +1063,16 @@ void VodScreen::rebuild_category_choices()
                              std::make_move_iterator(normal.end()));
     category_focus_ =
         std::clamp(category_focus_, 0, std::max(0, static_cast<int>(category_choices_.size()) - 1));
-    constexpr int kVisible = 9;
-    category_top_ =
-        std::clamp(category_top_, 0, std::max(0, static_cast<int>(category_choices_.size()) - kVisible));
+    constexpr int kVisible = 8;
     if (category_focus_ < category_top_)
         category_top_ = category_focus_;
     if (category_focus_ >= category_top_ + kVisible)
         category_top_ = category_focus_ - kVisible + 1;
 }
-void VodScreen::sync_sidebar_focus()
+void VodScreen::open_categories()
 {
-    constexpr int kVisible = 9;
+    categories_open_ = true;
+    rebuild_category_choices();
     const auto &current = shared_.model.view.vod_category;
     category_focus_ = 0;
     for (int i = 0; i < static_cast<int>(category_choices_.size()); ++i)
@@ -1125,12 +1083,11 @@ void VodScreen::sync_sidebar_focus()
             break;
         }
     }
-    category_top_ = std::clamp(category_focus_ - 4, 0,
-                               std::max(0, static_cast<int>(category_choices_.size()) - kVisible));
+    category_top_ = std::max(0, category_focus_ - 3);
 }
-void VodScreen::handle_sidebar(const InputFrame &input, ui::Feedback &feedback)
+void VodScreen::handle_categories(const InputFrame &input, ui::Feedback &feedback)
 {
-    constexpr int kVisible = 9;
+    constexpr int kVisible = 8;
     auto &model = shared_.model;
     auto &view = model.view;
     if (category_choices_.empty())
@@ -1156,9 +1113,10 @@ void VodScreen::handle_sidebar(const InputFrame &input, ui::Feedback &feedback)
                     category_focus_ = i;
                     break;
                 }
-            category_top_ =
-                std::clamp(category_focus_ - 4, 0,
-                           std::max(0, static_cast<int>(category_choices_.size()) - kVisible));
+            if (category_focus_ < category_top_)
+                category_top_ = category_focus_;
+            if (category_focus_ >= category_top_ + kVisible)
+                category_top_ = category_focus_ - kVisible + 1;
             feedback.play(audio::Cue::select);
         }
         else
@@ -1181,14 +1139,6 @@ void VodScreen::handle_sidebar(const InputFrame &input, ui::Feedback &feedback)
             feedback.play(audio::Cue::error);
         return;
     }
-    if (input.nav == Direction::up && category_focus_ == 0)
-    {
-        sidebar_focused_ = false;
-        toolbar_focused_ = true;
-        toolbar_focus_ = 0;
-        feedback.play(audio::Cue::focus);
-        return;
-    }
     const int old = category_focus_;
     if (input.nav == Direction::up)
         --category_focus_;
@@ -1205,82 +1155,72 @@ void VodScreen::handle_sidebar(const InputFrame &input, ui::Feedback &feedback)
         category_top_ = category_focus_ - kVisible + 1;
     if (old != category_focus_)
         feedback.play(audio::Cue::focus);
-    if ((input.is_pressed(Action::confirm) || input.nav == Direction::right) &&
-        category_focus_ >= 0 && category_focus_ < n)
+    if (input.is_pressed(Action::confirm) && category_focus_ >= 0 && category_focus_ < n)
     {
-        const auto chosen = category_choices_[category_focus_];
-        const bool changed = (view.vod_category != chosen.name) || chosen.hidden;
+        const auto &chosen = category_choices_[category_focus_];
         if (!chosen.name.empty() && chosen.hidden)
             model.hide_category(chosen.name, false);
-        if (changed)
-        {
-            view.vod_category = chosen.name;
-            view.vod_all = true;
-            view.vod_focus = 0;
-            top_ = 0;
-            sync();
-        }
-        if (!rows_.empty())
-            sidebar_focused_ = false;
+        view.vod_category = chosen.name;
+        view.vod_all = true;
+        view.vod_focus = 0;
+        top_ = 0;
+        categories_open_ = false;
         toolbar_focused_ = false;
+        sync();
         feedback.play(audio::Cue::select);
     }
 }
-void VodScreen::draw_sidebar(ui::Canvas &canvas) const
+void VodScreen::draw_categories(ui::Canvas &canvas) const
 {
-    constexpr int kVisible = 9;
+    constexpr int kVisible = 8;
     auto &list = canvas.list;
     const auto &fonts = canvas.fonts;
     const auto &theme = shared_.theme;
     const auto &view = shared_.model.view;
-    const Rect panel{kMargin, 286.0f, 408.0f, 686.0f};
-    list.bordered_rect(panel, 16, tone::panel, sidebar_focused_ ? 2.0f : 1.0f,
-                       sidebar_focused_ ? tone::accent : theme.outline);
-    ui::text(list, fonts.semibold, tr("Catégories"), panel.x + 20.0f, panel.y + 34.0f, 19.0f,
-             theme.text_muted);
-    if (categories_show_hidden_)
-        ui::text(list, fonts.semibold, tr("Masquées"), panel.x + panel.w - 20.0f, panel.y + 34.0f,
-                 16.0f, tone::accent, gfx::Align::right);
+    list.rounded_rect({0, 0, 1920, 1080}, 0, tone::night.with_alpha(0.78f));
+    list.bordered_rect({240, 110, 1440, 860}, 24, Color::rgb(0x11121c), 1.5f, theme.outline);
+    ui::text(list, fonts.semibold, tr("Catégories"), 290, 175, 38, kWhite);
+    const std::string sub =
+        categories_show_hidden_
+            ? std::string(tr("Catégories masquées affichées"))
+            : std::string(tr("Choisissez une catégorie, épinglez vos favorites ou masquez celles inutiles."));
+    ui::text(list, fonts.regular, sub, 290, 214, 20, theme.text_muted);
     const int n = static_cast<int>(category_choices_.size());
-    list.push_clip({panel.x + 8.0f, panel.y + 48.0f, panel.w - 16.0f, panel.h - 56.0f});
     for (int i = category_top_; i < n && i < category_top_ + kVisible; ++i)
     {
         const auto &c = category_choices_[i];
-        const int slot = i - category_top_;
-        const Rect row{panel.x + 12.0f, panel.y + 54.0f + slot * 68.0f, panel.w - 24.0f, 58.0f};
+        const float y = 246.0f + (i - category_top_) * 76.0f;
+        const bool focused = (i == category_focus_);
         const bool active = (c.name == view.vod_category);
-        const bool focused = sidebar_focused_ && (i == category_focus_);
-        if (focused)
-            list.bordered_rect(row, 11, tone::accent.with_alpha(0.22f), 2.0f, tone::accent);
-        else if (active)
-            list.bordered_rect(row, 11, tone::accent.with_alpha(0.12f), 1.0f,
-                               tone::accent.with_alpha(0.55f));
-        else if (c.pinned)
-            list.rounded_rect(row, 11, kWhite.with_alpha(0.04f));
-        std::string label;
-        if (c.name.empty())
-            label = view.vod_kind == static_cast<int>(VodKind::series)
-                        ? std::string(tr("Toutes les séries"))
-                        : std::string(tr("Tous les films"));
-        else
-            label = (c.pinned ? "★  " : "") + c.name;
-        const std::string count_str = group_digits(c.count);
-        const float count_w = std::max(44.0f, fonts.semibold.measure(count_str, 15.0f) + 20.0f);
-        const Rect badge{row.x + row.w - count_w - 10.0f, row.y + 15.0f, count_w, 28.0f};
-        list.rounded_rect(badge, 14,
-                          active || focused ? tone::accent.with_alpha(0.22f)
-                                            : tone::night.with_alpha(0.65f));
-        ui::text(list, fonts.semibold, count_str, badge.cx(), badge.y + 19.0f, 15.0f,
-                 active || focused ? tone::accent : theme.text_muted, gfx::Align::center);
-        const auto &face =
-            face_for(fonts, active || focused || c.pinned ? fonts.semibold : fonts.regular, label);
-        const Color text_color = c.hidden              ? theme.text_muted
-                                 : focused             ? kWhite
-                                 : active || c.pinned  ? tone::accent
-                                                       : theme.text;
-        ui::text(list, face, face.font->fit(readable(face, label), 19.0f, row.w - count_w - 36.0f),
-                 row.x + 14.0f, row.y + 36.0f, 19.0f, text_color);
+        const Rect row{280, y, 1360, 66};
+        list.bordered_rect(row, 12,
+                           focused ? tone::accent.with_alpha(0.18f) : kWhite.with_alpha(0.04f),
+                           focused ? 2.5f : 1.0f,
+                           focused ? tone::accent : (c.pinned ? tone::accent.with_alpha(0.45f) : theme.outline.with_alpha(0.4f)));
+        std::string label = c.name.empty() ? std::string(tr("Toutes les catégories")) : c.name;
+        if (active)
+            label = "✓  " + label;
+        const auto &face = face_for(fonts, active || focused ? fonts.semibold : fonts.regular, label);
+        ui::text(list, face, face.font->fit(readable(face, label), 24, 980), 308, y + 42, 24,
+                 c.hidden ? theme.text_muted : (active ? tone::accent : kWhite));
+        std::string right = group_digits(c.count);
+        if (c.pinned)
+            right = std::string(tr("Épinglée")) + "  ·  " + right;
+        else if (c.hidden)
+            right = std::string(tr("Masquée")) + "  ·  " + right;
+        ui::text(list, fonts.semibold, right, 1612, y + 42, 20,
+                 c.pinned ? tone::accent : theme.text_muted, gfx::Align::right);
     }
-    list.pop_clip();
+    const ui::Hint hints[] = {{ui::Button::cross, tr("Choisir")},
+                              {ui::Button::touchpad, tr("Épingler")},
+                              {ui::Button::square, tr("Masquer / Réafficher")},
+                              {ui::Button::triangle, categories_show_hidden_ ? tr("Masquer les cachées") : tr("Voir masquées")},
+                              {ui::Button::circle, tr("Fermer")}};
+    ui::HintLayout layout;
+    layout.size = 28.0f;
+    layout.text_size = 20.0f;
+    layout.item_gap = 28.0f;
+    layout.cy = 914.0f;
+    draw_hint_row(list, fonts, hints, 5, 290, 1340, layout);
 }
 } // namespace ptv
