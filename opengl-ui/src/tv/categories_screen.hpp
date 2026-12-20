@@ -22,7 +22,7 @@ class CategoriesScreen
     std::vector<Model::CinemaCategory> all_,items_;
     std::string query_;
     unsigned revision_=~0u,search_revision_=~0u;
-    int type_=0,focus_=-1,route_=-1;
-    bool prompt_=false;
+    int type_=0,tab_focus_=0,focus_=-1,route_=-1;
+    bool prompt_=false,show_hidden_=false;
 };
 }

@@ -176,6 +176,11 @@ class Model
     // the result of a download.
     void poll();
     void set_hide_failed(bool hide);
+    void set_hide_adult(bool hide);
+    bool hide_adult() const
+    {
+        return hide_adult_;
+    }
     // Attempts startup playback once per application lifetime, after a catalog arrives.
     void resume_last(bool enabled);
 
@@ -222,6 +227,12 @@ class Model
     void set_provider_category(std::string_view category);
     bool category_hidden(std::string_view category) const;
     bool hide_category(std::string_view category, bool hidden);
+    bool category_pinned(std::string_view category) const;
+    bool pin_category(std::string_view category, bool pinned);
+    std::size_t hidden_categories_count() const
+    {
+        return hidden_categories_.size();
+    }
     std::vector<std::string> folders() const
     {
         return library_.folders();
@@ -340,7 +351,7 @@ class Model
         unsigned count = 0;
         bool genre = false;
     };
-    std::vector<CinemaCategory> cinema_categories() const;
+    std::vector<CinemaCategory> cinema_categories(bool include_hidden = false) const;
     bool choose_cinema_category(const CinemaCategory &category);
     bool play_home(std::string_view id, bool on_demand);
     bool restart_home(std::string_view id);
@@ -799,6 +810,7 @@ class Model
     RefreshSchedule schedule_ = RefreshSchedule::daily;
     std::uint64_t next_schedule_check_ = 0;
     std::unordered_set<std::string> hidden_categories_;
+    std::unordered_set<std::string> pinned_categories_;
     std::unordered_set<std::string> hidden_channels_;
     std::map<std::string, std::string, std::less<>> channel_names_;
     std::vector<std::string> channel_order_, favorite_order_;
@@ -806,6 +818,7 @@ class Model
     std::string provider_category_;
     std::string folder_;
     bool hide_failed_ = false;
+    bool hide_adult_ = false;
     bool resume_attempted_ = false;
     Guide guide_, pending_guide_;
     mutable bool home_east_asian_ = false, home_korean_ = false;
@@ -832,7 +845,7 @@ class Model
         std::unordered_set<std::string> hidden, hidden_channels;
         std::map<std::string, int> rules;
         std::map<std::string, std::string, std::less<>> names;
-        bool valid = false, parental = false, kids = false, unlocked = false;
+        bool valid = false, parental = false, kids = false, unlocked = false, hide_adult = false;
     };
     struct DiscoveryMatch
     {

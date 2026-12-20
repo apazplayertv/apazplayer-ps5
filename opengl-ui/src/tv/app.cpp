@@ -57,6 +57,7 @@ enum FormRow : int
     kRowPhones,
     kRowDiagnostics,
     kRowHideFailed,
+    kRowHideAdult,
     kRowResume,
     kRowPreview,
     kRowBackup,
@@ -275,6 +276,7 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     form_.add_toggle(kRowPreview, tr("Live previews"), settings.live_preview).description =
         tr("Play the focused channel in the large television after a moment.");
     model.set_hide_failed(settings.hide_failed);
+    model.set_hide_adult(settings.hide_adult);
     form_
         .add_choice(kRowSleep, tr("Sleep timer"),
                     {tr("Off"), tr("15 minutes"), tr("30 minutes"), tr("60 minutes"),
@@ -298,6 +300,8 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
         "Sources, favorites, history and paired phones belong to the console user who opened the "
         "app."));
     form_.add_header(tr("PARENTAL CONTROLS"));
+    form_.add_toggle(kRowHideAdult, tr("Masquer les contenus adultes (+18)"), settings.hide_adult)
+        .description = tr("Filtre les catégories et contenus adultes dans toute l'application.");
     form_.add_value(kRowParentState, tr("Protection"), "");
     form_.add_action(kRowParentPin, tr("Set or change parent PIN"));
     form_.add_action(kRowParentUnlock, tr("Unlock parental controls"));
@@ -1019,9 +1023,11 @@ void App::apply_settings()
     next.diagnostics = form_.toggle_value(kRowDiagnostics);
     next.stats_line = form_.toggle_value(kRowStatsLine);
     next.hide_failed = form_.toggle_value(kRowHideFailed);
+    next.hide_adult = form_.toggle_value(kRowHideAdult);
     next.resume_last = form_.toggle_value(kRowResume);
     next.live_preview = form_.toggle_value(kRowPreview);
     shared_.model.set_hide_failed(next.hide_failed);
+    shared_.model.set_hide_adult(next.hide_adult);
     if (next == shared_.settings)
         return;
     // Said before it goes quiet and after it starts, so both ends are in the log.
@@ -1199,7 +1205,8 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
         break;
     case kVod:
     case kSeries:
-        if (input.is_pressed(Action::north))
+        if (input.is_pressed(Action::north) && !vod_.categories_open() && !vod_.filters_open() &&
+            !vod_.details_open())
             search_.open(feedback);
         else
             vod_.handle(input, feedback);
@@ -1208,6 +1215,13 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
     {
         if(!settings_advanced_){handle_settings_home(input,feedback);break;}
         const ui::Event event = form_.handle(input, feedback);
+        if (event == ui::Event::changed && form_.changed_id() == kRowHideAdult &&
+            shared_.settings.hide_adult && !form_.toggle_value(kRowHideAdult) &&
+            !shared_.model.require_parent())
+        {
+            form_.set_toggle(kRowHideAdult, true);
+            break;
+        }
         if (event == ui::Event::changed && form_.changed_id() == kRowAudioOutput &&
             !shared_.model.require_parent())
         {
@@ -1785,14 +1799,14 @@ void App::draw_header(ui::Canvas &canvas) const
 void App::handle_settings_home(const InputFrame &input,ui::Feedback &feedback)
 {
     if(input.nav==Direction::up)settings_focus_=std::max(0,settings_focus_-1);
-    if(input.nav==Direction::down)settings_focus_=std::min(8,settings_focus_+1);
+    if(input.nav==Direction::down)settings_focus_=std::min(9,settings_focus_+1);
     if(settings_focus_==0&&(input.nav==Direction::left||input.nav==Direction::right))
     {
         const int order[]={0,1,3,2,4};int at=0;
         for(int i=0;i<5;++i)if(order[i]==settings_theme_focus_)at=i;
         at=std::clamp(at+(input.nav==Direction::left?-1:1),0,4);settings_theme_focus_=order[at];
     }
-    if((input.is_pressed(Action::confirm)&&settings_focus_==8)||input.is_pressed(Action::north))
+    if((input.is_pressed(Action::confirm)&&settings_focus_==9)||input.is_pressed(Action::north))
     {
         language_choice_=0;for(int i=0;i<kQuickLanguageCount;++i)if(kQuickLanguages[i]==shared_.settings.interface_language)language_choice_=i;
         language_open_=true;return;
@@ -1802,10 +1816,19 @@ void App::handle_settings_home(const InputFrame &input,ui::Feedback &feedback)
     if(settings_focus_==1)form_.set_toggle(kRowMotion,!shared_.settings.reduced_motion);
     if(settings_focus_==2)form_.set_toggle(kRowSounds,!shared_.settings.sounds);
     if(settings_focus_==3)form_.set_toggle(kRowLargeText,!shared_.settings.larger_text);
-    if(settings_focus_==4){show_tab(kSources,true);return;}
-    if(settings_focus_==5){license_open_=true;platform::license_refresh();return;}
-    if(settings_focus_==6){settings_advanced_=true;form_.enter();return;}
-    if(settings_focus_==7){show_tab(kAbout,true);return;}
+    if(settings_focus_==4)
+    {
+        if(shared_.settings.hide_adult && !shared_.model.require_parent())
+        {
+            feedback.play(audio::Cue::error);
+            return;
+        }
+        form_.set_toggle(kRowHideAdult,!shared_.settings.hide_adult);
+    }
+    if(settings_focus_==5){show_tab(kSources,true);return;}
+    if(settings_focus_==6){license_open_=true;platform::license_refresh();return;}
+    if(settings_focus_==7){settings_advanced_=true;form_.enter();return;}
+    if(settings_focus_==8){show_tab(kAbout,true);return;}
     apply_settings();feedback.play(audio::Cue::select);
 }
 
@@ -1875,17 +1898,17 @@ void App::draw_settings(ui::Canvas &canvas) const
         ui::text(draw,face,face.font->fit(readable(face,name),25,544),1240,409,25,tone::accent);
         ui::text(draw,fonts.regular,group_digits(shared_.model.counts().channels)+tr(" chaînes"),1240,453,22,theme.text_muted);
         ui::text(draw,fonts.regular,tr("Favoris et historique conservés sur cette PS5."),1240,497,20,theme.text_muted);
-        const Rect source_button{1240,518,554,46};draw.rounded_rect(source_button,9,settings_focus_==4?tone::accent:tone::panel_lit);
-        ui::text(draw,fonts.semibold,tr("Gérer mes sources"),1261,548,21,settings_focus_==4?tone::ink:theme.text);
-        ui::text(draw,fonts.semibold,tr("Votre confort"),126,664,28,theme.text);
-        const char *labels[]={tr("Réduire les animations"),tr("Sons de l’interface"),tr("Agrandir les textes")};
-        const bool values[]={shared_.settings.reduced_motion,shared_.settings.sounds,shared_.settings.larger_text};
-        for(int i=0;i<3;++i)
+        const Rect source_button{1240,518,554,46};draw.rounded_rect(source_button,9,settings_focus_==5?tone::accent:tone::panel_lit);
+        ui::text(draw,fonts.semibold,tr("Gérer mes sources"),1261,548,21,settings_focus_==5?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,tr("Votre confort"),126,658,28,theme.text);
+        const char *labels[]={tr("Réduire les animations"),tr("Sons de l’interface"),tr("Agrandir les textes"),tr("Masquer les contenus adultes (+18)")};
+        const bool values[]={shared_.settings.reduced_motion,shared_.settings.sounds,shared_.settings.larger_text,shared_.settings.hide_adult};
+        for(int i=0;i<4;++i)
         {
-            const Rect box{120,690+i*74.f,1042,64};
+            const Rect box{120,680+i*60.f,1042,54};
             if(settings_focus_==i+1)draw.bordered_rect(box,9,kClear,2,tone::accent);
-            ui::text(draw,fonts.regular,labels[i],140,box.y+42,23,theme.text);
-            ui::text(draw,fonts.semibold,values[i]?tr("Activé"):tr("Désactivé"),1137,box.y+42,22,values[i]?tone::accent:theme.text_muted,gfx::Align::right);
+            ui::text(draw,fonts.regular,labels[i],140,box.y+36,22,theme.text);
+            ui::text(draw,fonts.semibold,values[i]?tr("Activé"):tr("Désactivé"),1137,box.y+36,21,values[i]?tone::accent:theme.text_muted,gfx::Align::right);
         }
         ui::text(draw,fonts.semibold,tr("Lecture et application"),1240,656,26,theme.text);
         const Rect lic_btn{1240,676,554,48},advanced{1240,732,554,48},about{1240,788,554,48},language{1240,844,554,48};
@@ -1897,16 +1920,16 @@ void App::draw_settings(ui::Canvas &canvas) const
             else if(license_.status=="trial")lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Essai")+" "+std::to_string(std::max(0,license_.days_remaining))+tr("j");
             else lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Expiré");
         }
-        draw.bordered_rect(lic_btn,9,settings_focus_==5?tone::accent:tone::accent.with_alpha(0.14f),1.5f,tone::accent.with_alpha(0.6f));
-        ui::text(draw,fonts.semibold,lic_label,1261,708,20,settings_focus_==5?tone::ink:tone::accent);
-        draw.rounded_rect(advanced,9,settings_focus_==6?tone::accent:tone::panel_lit);
-        draw.bordered_rect(about,9,settings_focus_==7?tone::accent:tone::accent.with_alpha(0.10f),1.2f,tone::accent.with_alpha(0.45f));
-        ui::text(draw,fonts.semibold,tr("Paramètres avancés du lecteur"),1261,764,20,settings_focus_==6?tone::ink:theme.text);
-        ui::text(draw,fonts.semibold,tr("Espace Membre & Support (QR)"),1261,820,20,settings_focus_==7?tone::ink:tone::accent);
-        draw.bordered_rect(language,9,settings_focus_==8?tone::accent:tone::panel_lit,settings_focus_==8?2:0,theme.focus);
+        draw.bordered_rect(lic_btn,9,settings_focus_==6?tone::accent:tone::accent.with_alpha(0.14f),1.5f,tone::accent.with_alpha(0.6f));
+        ui::text(draw,fonts.semibold,lic_label,1261,708,20,settings_focus_==6?tone::ink:tone::accent);
+        draw.rounded_rect(advanced,9,settings_focus_==7?tone::accent:tone::panel_lit);
+        draw.bordered_rect(about,9,settings_focus_==8?tone::accent:tone::accent.with_alpha(0.10f),1.2f,tone::accent.with_alpha(0.45f));
+        ui::text(draw,fonts.semibold,tr("Paramètres avancés du lecteur"),1261,764,20,settings_focus_==7?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,tr("Espace Membre & Support (QR)"),1261,820,20,settings_focus_==8?tone::ink:tone::accent);
+        draw.bordered_rect(language,9,settings_focus_==9?tone::accent:tone::panel_lit,settings_focus_==9?2:0,theme.focus);
         const std::string language_label=std::string(tr("Langue de l’interface"))+" · "+language_name(shared_.settings.interface_language);
         const auto &language_face=face_for(fonts,fonts.semibold,language_label);
-        ui::text(draw,language_face,language_face.font->fit(readable(language_face,language_label),20,510),1261,876,20,settings_focus_==8?tone::ink:theme.text);
+        ui::text(draw,language_face,language_face.font->fit(readable(language_face,language_label),20,510),1261,876,20,settings_focus_==9?tone::ink:theme.text);
         ui::text(draw,fonts.regular,"PS5 · "+version_+" · "+tr("Mises à jour manuelles"),1240,922,17,theme.text_muted);
         return;
     }

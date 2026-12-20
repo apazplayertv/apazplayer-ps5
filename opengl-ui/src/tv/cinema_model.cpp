@@ -95,7 +95,7 @@ bool Model::play_cinema(const HomeItem &item)
     result.id = item.id; result.source_id = item.source;
     return activate_search_vod(result);
 }
-std::vector<Model::CinemaCategory> Model::cinema_categories() const
+std::vector<Model::CinemaCategory> Model::cinema_categories(bool include_hidden) const
 {
     std::map<std::tuple<int,bool,std::string>, unsigned> counts;
     int kind = 0;
@@ -104,7 +104,8 @@ std::vector<Model::CinemaCategory> Model::cinema_categories() const
         if (library->loaded() && library->catalog().source_id==source_id(active_source_)) for (unsigned at = 0; at < library->catalog().size(); ++at)
         {
             const auto item = library->catalog()[at];
-            if (!search_vod_allowed(item) || hidden_channels_.contains(std::string(item.id))) continue;
+            if (!content_allowed(item) || hidden_channels_.contains(std::string(item.id))) continue;
+            if (!include_hidden && category_hidden(item.group_title)) continue;
             if (!item.group_title.empty()) ++counts[{kind,false,std::string(item.group_title)}];
             for (const auto &genre : vod_genres(library->details(item.id).genre))
                 ++counts[{kind,true,genre}];
@@ -114,12 +115,23 @@ std::vector<Model::CinemaCategory> Model::cinema_categories() const
     for (unsigned at = 0; at < catalog_.size(); ++at)
     {
         const auto item = catalog_[at];
-        if (item.media_kind == iptv::MediaKind::live && channel_visible(at) && !category_hidden(item.group_title) && !item.group_title.empty())
-            ++counts[{2,false,std::string(item.group_title)}];
+        if (item.media_kind != iptv::MediaKind::live || !content_allowed(item) || hidden_channels_.contains(std::string(item.id)) || item.group_title.empty())
+            continue;
+        if (!include_hidden && category_hidden(item.group_title))
+            continue;
+        ++counts[{2,false,std::string(item.group_title)}];
     }
     std::vector<CinemaCategory> result;
+    result.reserve(counts.size());
     for (const auto &[key,count] : counts)
         result.push_back({std::get<2>(key),std::get<0>(key),count,std::get<1>(key)});
+    std::stable_sort(result.begin(), result.end(),
+                     [this](const CinemaCategory &a, const CinemaCategory &b)
+                     {
+                         const bool ap = !a.genre && category_pinned(a.name);
+                         const bool bp = !b.genre && category_pinned(b.name);
+                         return ap && !bp;
+                     });
     return result;
 }
 bool Model::choose_cinema_category(const CinemaCategory &category)

@@ -520,4 +520,41 @@ TEST_F(ParentalTest, LockedProfileCannotChangeSourceUserAgent)
     EXPECT_FALSE(model.set_source_user_agent(2, "IPTVSmartersPro"));
     EXPECT_EQ(model.saved_source(2)->user_agent, before);
 }
+TEST_F(ParentalTest, BroadenedAdultKidsDetectionAndHideAdultWithoutPin)
+{
+    EXPECT_TRUE(ptv::adult_category("FR | ADULTES"));
+    EXPECT_TRUE(ptv::adult_category("XXX | 18+"));
+    EXPECT_TRUE(ptv::adult_category("VOD +18"));
+    EXPECT_TRUE(ptv::adult_category("Films Érotiques"));
+    EXPECT_TRUE(ptv::adult_category("For Adults"));
+    EXPECT_TRUE(ptv::adult_category("Hentai"));
+    EXPECT_FALSE(ptv::adult_category("Adult Swim"));
+    EXPECT_FALSE(ptv::adult_category("Action & Aventure"));
+    EXPECT_TRUE(ptv::kids_category("FR | ENFANTS"));
+    EXPECT_TRUE(ptv::kids_category("Jeunesse"));
+    EXPECT_TRUE(ptv::kids_category("Dessins animés"));
+    EXPECT_TRUE(ptv::kids_category("Disney+"));
+    EXPECT_FALSE(ptv::kids_category("Documentaires"));
+
+    ptv::Model model(dir);
+    ASSERT_TRUE(model.open());
+    ASSERT_FALSE(model.parental().enabled());
+    iptv::ChannelView normal{}, adult_cat{}, adult_flag{};
+    normal.id = "1";
+    normal.group_title = "FR | Cinema";
+    adult_cat.id = "2";
+    adult_cat.group_title = "FR | ADULTES +18";
+    adult_flag.id = "3";
+    adult_flag.group_title = "General";
+    adult_flag.adult = true;
+    EXPECT_TRUE(model.content_allowed(normal));
+    EXPECT_TRUE(model.content_allowed(adult_cat));
+    EXPECT_TRUE(model.content_allowed(adult_flag));
+    model.set_hide_adult(true);
+    EXPECT_TRUE(model.content_allowed(normal));
+    EXPECT_FALSE(model.content_allowed(adult_cat));
+    EXPECT_FALSE(model.content_allowed(adult_flag));
+    model.set_hide_adult(false);
+    EXPECT_TRUE(model.content_allowed(adult_cat));
+}
 } // namespace

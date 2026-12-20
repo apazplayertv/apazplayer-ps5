@@ -126,6 +126,8 @@ class Library
                                 std::uint64_t duration_us);
     std::unordered_set<std::string> hidden_categories(std::uint64_t source) const;
     bool hide_category(std::uint64_t source, std::string_view category, bool hidden);
+    std::unordered_set<std::string> pinned_categories(std::uint64_t source) const;
+    bool pin_category(std::uint64_t source, std::string_view category, bool pinned);
     std::map<std::string, std::string, std::less<>> channel_names(std::uint64_t source) const;
     bool rename_channel(std::uint64_t source, std::string_view channel, std::string_view name);
     std::unordered_set<std::string> hidden_channels(std::uint64_t source) const;

@@ -62,12 +62,19 @@ int Model::category_rule(std::string_view category, bool inherited) const
     }
     return result;
 }
+void Model::set_hide_adult(bool hide)
+{
+    if (hide_adult_ == hide)
+        return;
+    hide_adult_ = hide;
+    parental_changed();
+}
 bool Model::content_allowed(const iptv::ChannelView &channel) const
 {
     const std::lock_guard lock(viewing_mutex_);
     if (!parental_.valid() || (parental_.enabled() && !library_.ready()))
         return false;
-    if (!parental_.enabled())
+    if (!parental_.enabled() && !hide_adult_)
         return true;
     bool adult = channel.adult;
     bool kids = false;
@@ -80,6 +87,10 @@ bool Model::content_allowed(const iptv::ChannelView &channel) const
     category(channel.group_title);
     for (auto other : channel.alternate_group_titles)
         category(other);
+    if (hide_adult_ && adult)
+        return false;
+    if (!parental_.enabled())
+        return true;
     return parental_.kids_only() ? kids && !adult : !adult || parental_.unlocked();
 }
 bool Model::vod_allowed(unsigned index) const

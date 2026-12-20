@@ -276,6 +276,8 @@ bool Library::open(const std::string &path)
         "source INTEGER REFERENCES sources(id) ON DELETE SET NULL,channel TEXT NOT NULL);"
         "CREATE TABLE IF NOT EXISTS hidden_categories (source TEXT NOT NULL,category TEXT NOT NULL,"
         "PRIMARY KEY(source,category));"
+        "CREATE TABLE IF NOT EXISTS pinned_categories (source TEXT NOT NULL,category TEXT NOT NULL,"
+        "PRIMARY KEY(source,category));"
         "CREATE TABLE IF NOT EXISTS channel_names (source TEXT NOT NULL,channel TEXT NOT NULL,"
         "name TEXT NOT NULL,PRIMARY KEY(source,channel));"
         "CREATE TABLE IF NOT EXISTS channel_order (source TEXT NOT NULL,favorites INTEGER NOT NULL,"
@@ -662,6 +664,25 @@ bool Library::hide_category(std::uint64_t source, std::string_view category, boo
         return false;
     Statement query(db_, hidden ? "INSERT OR IGNORE INTO hidden_categories VALUES(?1,?2)"
                                 : "DELETE FROM hidden_categories WHERE source=?1 AND category=?2");
+    return query.text(1, std::to_string(source)) && query.text(2, category) && query.done();
+}
+
+std::unordered_set<std::string> Library::pinned_categories(std::uint64_t source) const
+{
+    std::unordered_set<std::string> result;
+    Statement query(db_, "SELECT category FROM pinned_categories WHERE source=?1");
+    if (query.text(1, std::to_string(source)))
+        while (query.row())
+            result.insert(query.string(0));
+    return result;
+}
+
+bool Library::pin_category(std::uint64_t source, std::string_view category, bool pinned)
+{
+    if (!valid_text(category, iptv::kDefaultMaxFieldBytes))
+        return false;
+    Statement query(db_, pinned ? "INSERT OR IGNORE INTO pinned_categories VALUES(?1,?2)"
+                                : "DELETE FROM pinned_categories WHERE source=?1 AND category=?2");
     return query.text(1, std::to_string(source)) && query.text(2, category) && query.done();
 }
 

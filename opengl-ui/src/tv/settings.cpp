@@ -65,6 +65,8 @@ Settings load_settings(const std::string &data_dir)
             settings.sounds = value != 0;
         else if (std::sscanf(line, "hide_failed=%d", &value) == 1)
             settings.hide_failed = value != 0;
+        else if (std::sscanf(line, "hide_adult=%d", &value) == 1)
+            settings.hide_adult = value != 0;
         else if (std::sscanf(line, "resume_last=%d", &value) == 1)
             settings.resume_last = value != 0;
         else if (std::sscanf(line, "live_preview=%d", &value) == 1)
@@ -102,7 +104,8 @@ bool save_settings(const std::string &data_dir, const Settings &settings)
     std::fprintf(file, "reduced_motion=%d\nsounds=%d\nresolution=%d\nvolume=%d\ndiagnostics=%d\n",
                  settings.reduced_motion ? 1 : 0, settings.sounds ? 1 : 0, settings.resolution,
                  std::clamp(settings.volume, 0, 100), settings.diagnostics ? 1 : 0);
-    std::fprintf(file, "hide_failed=%d\nresume_last=%d\n", settings.hide_failed ? 1 : 0,
+    std::fprintf(file, "hide_failed=%d\nhide_adult=%d\nresume_last=%d\n",
+                 settings.hide_failed ? 1 : 0, settings.hide_adult ? 1 : 0,
                  settings.resume_last ? 1 : 0);
     std::fprintf(file, "live_preview=%d\n", settings.live_preview ? 1 : 0);
     std::fprintf(file, "stats_line=%d\n", settings.stats_line ? 1 : 0);

@@ -295,14 +295,15 @@ TEST_F(AppTest, ComfortChoicesApplyAndAdvancedSettingsCanBeClosed)
     move(Direction::down);press(Action::confirm);EXPECT_TRUE(app_->settings().reduced_motion);
     move(Direction::down);press(Action::confirm);EXPECT_FALSE(app_->settings().sounds);
     move(Direction::down);press(Action::confirm);EXPECT_TRUE(app_->settings().larger_text);
-    move(Direction::down);move(Direction::down);press(Action::confirm);
+    move(Direction::down);press(Action::confirm);EXPECT_TRUE(app_->settings().hide_adult);
+    move(Direction::down);move(Direction::down);move(Direction::down);press(Action::confirm);
     EXPECT_FALSE(app_->settings_row().empty());press(Action::back);EXPECT_EQ(app_->tab(),5);
 }
 TEST_F(AppTest, SettingsSourceShortcutAndAboutReturn)
 {
     while(app_->tab()!=5)press(Action::page_next);
-    for(int i=0;i<4;++i)move(Direction::down);press(Action::confirm);EXPECT_EQ(app_->tab(),4);
-    press(Action::page_next);for(int i=0;i<6;++i)move(Direction::down);press(Action::confirm);
+    for(int i=0;i<5;++i)move(Direction::down);press(Action::confirm);EXPECT_EQ(app_->tab(),4);
+    press(Action::page_next);for(int i=0;i<8;++i)move(Direction::down);press(Action::confirm);
     EXPECT_EQ(app_->tab(),6);press(Action::back);EXPECT_EQ(app_->tab(),5);
 }
 TEST_F(AppTest, SourceRemovalRequiresExplicitConfirmationAndCanCancel)
@@ -354,7 +355,7 @@ TEST_F(AppTest, LanguagePickerIsModalPersistsChoiceAndExplainsRelaunch)
 TEST_F(AppTest, LanguagePickerCanCancelAndIsReachableWithoutTriangle)
 {
     while(app_->tab()!=5)press(Action::page_next);
-    for(int i=0;i<7;++i)move(Direction::down);press(Action::confirm);ASSERT_TRUE(app_->language_picker_open());
+    for(int i=0;i<9;++i)move(Direction::down);press(Action::confirm);ASSERT_TRUE(app_->language_picker_open());
     move(Direction::down);press(Action::back);EXPECT_FALSE(app_->language_picker_open());EXPECT_EQ(app_->settings().interface_language,0);
     EXPECT_FALSE(app_->take_settings_changed());
 }
@@ -409,7 +410,7 @@ TEST_F(AppTest, StartupLanguagePickerShowsOnUpdateAndSkipsSameVersion)
 TEST_F(AppTest, AboutKeepsLegalNoticesAccessibleWithoutInheritedAcknowledgements)
 {
     while(app_->tab()!=5)press(Action::page_next);
-    for(int i=0;i<6;++i)move(Direction::down);press(Action::confirm);ASSERT_EQ(app_->tab(),6);
+    for(int i=0;i<8;++i)move(Direction::down);press(Action::confirm);ASSERT_EQ(app_->tab(),6);
     press(Action::confirm);press(Action::back);EXPECT_EQ(app_->tab(),6);
     press(Action::back);EXPECT_EQ(app_->tab(),5);
 }

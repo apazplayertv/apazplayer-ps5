@@ -8,6 +8,7 @@
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <cstdio>
@@ -22,24 +23,87 @@ namespace ptv
 {
 namespace
 {
-std::string lower(std::string_view text)
+std::string normalize_ascii(std::string_view text)
 {
-    std::string out(text);
-    for (auto &c : out)
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i)
+    {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
         if (c >= 'A' && c <= 'Z')
-            c += 'a' - 'A';
+            out.push_back(static_cast<char>(c + ('a' - 'A')));
+        else if (c == 0xC3 && i + 1 < text.size())
+        {
+            const unsigned char n = static_cast<unsigned char>(text[++i]);
+            if ((n >= 0x80 && n <= 0x85) || (n >= 0xA0 && n <= 0xA5))
+                out.push_back('a');
+            else if (n == 0x87 || n == 0xA7)
+                out.push_back('c');
+            else if ((n >= 0x88 && n <= 0x8B) || (n >= 0xA8 && n <= 0xAB))
+                out.push_back('e');
+            else if ((n >= 0x8C && n <= 0x8F) || (n >= 0xAC && n <= 0xAF))
+                out.push_back('i');
+            else if (n == 0x91 || n == 0xB1)
+                out.push_back('n');
+            else if ((n >= 0x92 && n <= 0x96) || (n >= 0xB2 && n <= 0xB6))
+                out.push_back('o');
+            else if ((n >= 0x99 && n <= 0x9C) || (n >= 0xB9 && n <= 0xBC))
+                out.push_back('u');
+            else if (n == 0x9D || n == 0xBD || n == 0xBF)
+                out.push_back('y');
+            else
+                out.push_back(' ');
+        }
+        else
+            out.push_back(static_cast<char>(c));
+    }
     return out;
+}
+bool has_token(std::string_view haystack, std::string_view token)
+{
+    std::size_t pos = 0;
+    while ((pos = haystack.find(token, pos)) != std::string_view::npos)
+    {
+        const bool left_ok =
+            pos == 0 || !std::isalnum(static_cast<unsigned char>(haystack[pos - 1]));
+        const std::size_t end = pos + token.size();
+        const bool right_ok =
+            end == haystack.size() || !std::isalnum(static_cast<unsigned char>(haystack[end]));
+        if (left_ok && right_ok)
+            return true;
+        pos = end;
+    }
+    return false;
 }
 bool category_has(std::string_view category, bool adult)
 {
+    static constexpr std::string_view kAdultTokens[] = {
+        "adult",  "adults",   "adulte",  "adultes", "xxx",      "18+",
+        "+18",    "18 +",     "erotic",  "erotics", "erotique", "erotiques",
+        "porn",   "porno",    "x-rated", "for adults","pour adultes","hentai",
+        "dorcel", "playboy",  "nsfw",    "onlyfans","charme"};
+    static constexpr std::string_view kKidsTokens[] = {
+        "kids",     "kid",      "children", "children's","childrens",
+        "enfant",   "enfants",  "jeunesse", "cartoon",   "cartoons",
+        "disney",   "junior",   "dessin anime","dessins animes"};
     for (category = category_trim(category); !category.empty();
          category = category_parent(category))
     {
-        const auto leaf = lower(category_leaf(category));
-        if (adult ? leaf == "adult" || leaf == "adults" || leaf == "xxx" || leaf == "18+" ||
-                        leaf == "+18"
-                  : leaf == "kids" || leaf == "children" || leaf == "children's")
-            return true;
+        const auto leaf = normalize_ascii(category_leaf(category));
+        if (adult)
+        {
+            if (leaf.find("adult swim") != std::string::npos)
+                continue;
+            for (const auto token : kAdultTokens)
+                if (has_token(leaf, token))
+                    return true;
+        }
+        else
+        {
+            for (const auto token : kKidsTokens)
+                if (has_token(leaf, token))
+                    return true;
+        }
     }
     return false;
 }

@@ -514,6 +514,7 @@ void Model::adopt_catalog()
         (void)library_.observe_channels(selected_source_id_, catalog_, platform::unix_time());
     channel_history_ = library_.channel_history(selected_source_id_, catalog_);
     hidden_categories_ = library_.hidden_categories(source_id(active_source_));
+    pinned_categories_ = library_.pinned_categories(source_id(active_source_));
     category_rules_ = library_.category_rules(source_id(active_source_));
     folder_channels_ = library_.folder_channels(folder_);
     if (!provider_category_.empty() &&

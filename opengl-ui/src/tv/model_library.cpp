@@ -980,10 +980,38 @@ bool Model::hide_category(std::string_view category, bool hidden)
         return false;
     if (!library_.hide_category(source_id(active_source_), category, hidden))
         return false;
+    if (hidden)
+    {
+        (void)library_.pin_category(source_id(active_source_), category, false);
+        pinned_categories_ = library_.pinned_categories(source_id(active_source_));
+    }
     hidden_categories_ = library_.hidden_categories(source_id(active_source_));
     mark_visibility();
     recount_groups();
     rebuild_visible();
+    return true;
+}
+
+bool Model::category_pinned(std::string_view category) const
+{
+    category = category_trim(category);
+    return !category.empty() && pinned_categories_.contains(std::string(category));
+}
+
+bool Model::pin_category(std::string_view category, bool pinned)
+{
+    category = category_trim(category);
+    if (category.empty())
+        return false;
+    if (!library_.pin_category(source_id(active_source_), category, pinned))
+        return false;
+    if (pinned && category_hidden(category))
+    {
+        (void)library_.hide_category(source_id(active_source_), category, false);
+        hidden_categories_ = library_.hidden_categories(source_id(active_source_));
+    }
+    pinned_categories_ = library_.pinned_categories(source_id(active_source_));
+    ++revision_;
     return true;
 }
 

@@ -259,6 +259,7 @@ void Model::poll_discovery()
         saved.parental = parental_.enabled();
         saved.kids = parental_.kids_only();
         saved.unlocked = parental_.unlocked();
+        saved.hide_adult = hide_adult_;
         saved.cache = cache_dir_ + (source.id > 3 ? "/prosperotv-source-" +
                                                         std::to_string(source.id) + ".sqlite3"
                                     : source.kind == 1 ? "/prosperotv-custom-catalog.sqlite3"
@@ -318,7 +319,7 @@ void *Model::discover_saved(void *argument)
         category(item.group_title);
         for (const auto group : item.alternate_group_titles)
             category(group);
-        return visible &&
+        return visible && !(source.hide_adult && adult) &&
                (!source.parental || (source.kids ? kids && !adult : !adult || source.unlocked));
     };
     const auto add = [&](const DiscoverySource &source, SearchResult::Kind kind,
@@ -474,6 +475,7 @@ bool Model::discovery_allowed(const DiscoveryMatch &match, const DiscoverySource
     for (const auto &group : match.item.alternate_group_titles)
         category(group);
     return visible && !policy->hidden_channels.contains(match.item.id) &&
+           !(hide_adult_ && adult) &&
            (!parental_.enabled() ||
             (parental_.kids_only() ? kids && !adult : !adult || parental_.unlocked()));
 }

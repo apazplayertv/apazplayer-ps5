@@ -31,6 +31,7 @@ struct Settings
     bool reduced_motion = false;
     bool sounds = true;
     bool hide_failed = false;
+    bool hide_adult = false;
     bool resume_last = false;
     bool live_preview = true;
     int volume = 100;
