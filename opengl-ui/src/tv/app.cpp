@@ -349,9 +349,7 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     // The viewer's switch; a debug build or a scripted run keeps its own.
     diag::set_enabled(settings.diagnostics);
     form_.set_focus(0);
-    const bool needs_language_prompt =
-        !settings.language_chosen ||
-        (!version_.empty() && settings.language_prompt_version != version_);
+    const bool needs_language_prompt = !settings.language_chosen;
     if (needs_language_prompt)
     {
         language_open_ = true;
@@ -612,13 +610,17 @@ void App::draw_license(ui::Canvas &canvas) const
     draw_glass(canvas, theme, {160, 120, 1600, 840}, 28);
 
     const bool blocking = license_.ready && !license_.usable;
-    const std::string heading = blocking
-                                    ? tr("Essai 14 jours termine - Activation requise")
-                                    : (license_.status == "active_lifetime"
-                                           ? tr("ApazPlayer - Licence A vie active")
-                                           : (license_.status == "active_1y"
-                                                  ? tr("ApazPlayer - Licence 1 An active")
-                                                  : tr("ApazPlayer - Essai gratuit 14 jours")));
+    const bool long_offer = license_.status == "trial" && license_.days_remaining > 30;
+    const std::string heading =
+        blocking
+            ? tr("Periode gratuite terminee - Activation requise")
+            : (license_.status == "active_lifetime"
+                   ? tr("ApazPlayer - Licence A vie active")
+                   : (license_.status == "active_1y"
+                          ? tr("ApazPlayer - Licence 1 An active")
+                          : (long_offer
+                                 ? tr("ApazPlayer PS5 - 1 An offert")
+                                 : tr("ApazPlayer - Acces gratuit actif"))));
     ui::text(list, fonts.display, heading, 220, 200, 44, theme.text);
 
     std::string sub;
@@ -626,7 +628,9 @@ void App::draw_license(ui::Canvas &canvas) const
         sub = tr("Activez cette PS5 sur le portail ApazPlayer puis appuyez sur X pour actualiser.");
     else if (license_.status == "trial")
         sub = std::to_string(license_.days_remaining) + " " +
-              tr("jour(s) d'essai restant(s). Scannez cet unique QR Code pour ouvrir votre Espace Membre prive.");
+              (long_offer
+                   ? tr("jour(s) offerts restant(s). Scannez ce QR Code pour envoyer vos playlists depuis votre telephone.")
+                   : tr("jour(s) d'essai restant(s). Scannez cet unique QR Code pour ouvrir votre Espace Membre prive."));
     else
         sub = tr("Gerez votre licence et vos playlists M3U/Xtream a distance depuis le portail.");
     ui::text(list, fonts.regular, sub, 220, 248, 22, theme.text_muted);
@@ -744,7 +748,7 @@ void App::draw_license(ui::Canvas &canvas) const
     const ui::Hint hints_blocking[] = {{ui::Button::cross, tr("J'ai active - Actualiser")}};
     const ui::Hint hints_usable[] = {
         {ui::Button::cross,
-         license_.status == "trial" ? tr("Continuer l'essai") : tr("Continuer")},
+         (license_.status == "trial" && !long_offer) ? tr("Continuer l'essai") : tr("Continuer")},
         {ui::Button::triangle, tr("Synchroniser playlists / Actualiser")}};
     ui::HintLayout layout;
     layout.size = 34.0f;
@@ -1428,9 +1432,14 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
     {
         sync_license_qr();
         static bool trial_prompt_shown = false;
+        const bool no_sources_yet = !model.is_set_up(model.active_source());
         if (license_.ready && (!license_.usable || license_.welcome_pending))
+        {
             license_open_ = true;
-        else if (license_.ready && license_.status == "trial" && !trial_prompt_shown)
+            trial_prompt_shown = true;
+        }
+        else if (license_.ready && license_.status == "trial" && !trial_prompt_shown &&
+                 (no_sources_yet || license_.days_remaining <= 14))
         {
             trial_prompt_shown = true;
             low_trial_shown_ = true;
@@ -1917,7 +1926,7 @@ void App::draw_settings(ui::Canvas &canvas) const
         {
             if(license_.status=="active_lifetime")lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Actif À vie");
             else if(license_.status=="active_1y")lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Actif 1 An");
-            else if(license_.status=="trial")lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Essai")+" "+std::to_string(std::max(0,license_.days_remaining))+tr("j");
+            else if(license_.status=="trial")lic_label=std::string(tr("Activation & Licence"))+" · "+(license_.days_remaining>30?tr("Offert"):tr("Essai"))+" "+std::to_string(std::max(0,license_.days_remaining))+tr("j");
             else lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Expiré");
         }
         draw.bordered_rect(lic_btn,9,settings_focus_==6?tone::accent:tone::accent.with_alpha(0.14f),1.5f,tone::accent.with_alpha(0.6f));

@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.8`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.21`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.8` (`contentVersion: 01.000.008`) |
+| Version actuelle | `1.0.21` (`contentVersion: 01.000.021`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -27,9 +27,9 @@
 
 - **Interface 4K OpenGL pensée pour la DualSense** : navigation rapide au D-Pad, L2/R2, recherche instantanée, favoris et reprise de lecture.
 - **Décodage matériel PS5 natif** : H.264, HEVC (H.265) et VP9 jusqu'en 4K.
-- **Essai gratuit 14 jours & QR Code natif** : adresse MAC, Device Key et QR Code scannable affichés directement sur la TV pour activer ou envoyer vos playlists depuis votre téléphone via [panel.apazplayer.com](https://panel.apazplayer.com).
-- **Sources M3U / M3U8 & Xtream Codes** : TV en direct, Films, Séries, guide EPG (En cours / À suivre), rattrapage (catch-up) et Multiview.
-- **5 langues intégrées** : Français, English, Español, Português et العربية (RTL complet).
+- **1 an d'accès complet offert sur PS5 & QR Code 1-scan** : adresse MAC, Device Key et QR Code scannable affichés directement sur la TV pour envoyer vos playlists M3U/Xtream depuis votre téléphone via [panel.apazplayer.com](https://panel.apazplayer.com) (sans taper à la manette).
+- **Sources M3U / M3U8 & Xtream Codes** : TV en direct 2 panneaux avec déduplication, Films & Séries (grille 2 panneaux avec barre de catégories épinglables/masquables), guide EPG, rattrapage (catch-up), contrôle parental +18 et Multiview.
+- **8 langues intégrées** : Français, English, Español, Português, العربية (RTL complet), 日本語, 中文 et Русский.
 - **Contrôle complet pendant la lecture** : pistes audio, sous-titres, format d'image, pause du direct, minuterie de veille et statistiques de flux.
 
 ---
@@ -58,7 +58,7 @@ Par rapport à la base d'origine, ApazPlayer PS5 apporte :
 - **Portail web & QR Code natif (`panel.apazplayer.com`)** : affichage sur la TV d'une adresse MAC virtuelle, d'une Device Key et d'un QR Code pour gérer et envoyer ses playlists M3U / Xtream depuis un smartphone sans tout saisir à la manette.
 - **Écosystème multi-plateformes unifié** (Windows, Android / Android TV, PS5, Samsung Tizen, LG webOS).
 - **Support complet 5 langues** (Français, English, Español, Português, العربية avec mise en forme RTL complète via HarfBuzz/FriBidi).
-- **Confidentialité** : les URLs et identifiants M3U/Xtream restent stockés localement dans `/data/apazplayer` et ne sont jamais transmis lors du handshake de licence (seuls l'empreinte matérielle locale, la version de l'app et des compteurs numériques de sources sont envoyés). Un essai gratuit de 14 jours est inclus, suivi d'une activation optionnelle via le portail.
+- **Confidentialité** : les URLs et identifiants M3U/Xtream restent stockés localement dans `/data/apazplayer` et ne sont jamais transmis lors du handshake de licence (seuls l'empreinte matérielle locale, la version de l'app et des compteurs numériques de sources sont envoyés). Un accès complet gratuit d'1 an est offert sur PS5, suivi d'une activation optionnelle via le portail.
 
 ## Licence & Support
 
