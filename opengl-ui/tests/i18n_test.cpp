@@ -108,6 +108,15 @@ TEST(InterfaceLanguage, RegionalVariantsAndUnknownValues)
         ptv::set_console_language(id);
         EXPECT_STREQ(ptv::interface_language(), "fr");
     }
+    for (const int id : {10, 11})
+    {
+        ptv::set_console_language(id);
+        EXPECT_STREQ(ptv::interface_language(), "zh");
+        EXPECT_STREQ(ptv::tr("Settings"), "设置");
+    }
+    ptv::set_console_language(8);
+    EXPECT_STREQ(ptv::interface_language(), "ru");
+    EXPECT_STREQ(ptv::tr("Settings"), "Настройки");
     for (const int id : {-1, 1, 18, 999})
     {
         ptv::set_console_language(id);
@@ -141,7 +150,7 @@ TEST(InterfaceLanguage, EveryEntryHasAllTranslationsAndUnknownTextSurvives)
     ptv::set_console_language(1);
 }
 
-struct CinemaTranslation { const char *key;std::array<const char*,5> texts; };
+struct CinemaTranslation { const char *key;std::array<const char*,7> texts; };
 const CinemaTranslation cinema_translations[]={
 #include "tv/translations_cinema.inc"
 };
@@ -151,10 +160,10 @@ TEST(InterfaceLanguage,CinemaCatalogueCoversAllFiveLanguagesAndPreservesMetadata
     for(const auto &entry:cinema_translations)
     {
         EXPECT_TRUE(keys.insert(entry.key).second);
-        for(int choice:{1,2,3,6,8,10})
+        for(int choice:{1,2,3,6,8,10,11,12})
         {
             ptv::set_interface_language(choice);
-            const char *expected=choice==3?entry.key:entry.texts[choice==2?1:choice==6?2:choice==8?3:choice==10?4:0];
+            const char *expected=choice==3?entry.key:entry.texts[choice==2?1:choice==6?2:choice==8?3:choice==10?4:choice==11?5:choice==12?6:0];
             ASSERT_NE(expected,nullptr);EXPECT_NE(*expected,0);EXPECT_STREQ(ptv::tr(entry.key),expected);
             EXPECT_EQ(placeholders(entry.key),placeholders(expected));
             EXPECT_STREQ(ptv::tr("FR-HDR - Provider Title (2026)"),"FR-HDR - Provider Title (2026)");

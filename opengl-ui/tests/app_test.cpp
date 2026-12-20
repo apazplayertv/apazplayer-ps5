@@ -235,32 +235,31 @@ TEST_F(AppTest, HomeLoadsWithoutRetroIntroAndStartsProviderChannel)
 }
 TEST_F(AppTest, LiveToolbarThenGridQueuesSelectedChannel)
 {
-    move(Direction::down);move(Direction::down);press(Action::confirm);
+    move(Direction::down);move(Direction::right);press(Action::confirm);
     ptv::PlayRequest request;ASSERT_TRUE(model_->take_play_request(&request));
     EXPECT_EQ(request.channel_id,std::string(model_->channel(model_->visible(0)).id));
 }
 TEST_F(AppTest, LiveFavoritesToggleAndFilterStayPlayable)
 {
-    move(Direction::down);move(Direction::down);press(Action::west);
+    move(Direction::down);move(Direction::right);press(Action::west);
     ASSERT_EQ(model_->home_items()[1].size(),1u);
-    move(Direction::up);move(Direction::up);move(Direction::right);
-    move(Direction::down);move(Direction::down);press(Action::confirm);
+    move(Direction::left);move(Direction::up);move(Direction::right);press(Action::confirm);
     ptv::PlayRequest request;ASSERT_TRUE(model_->take_play_request(&request));
     EXPECT_TRUE(model_->is_favorite(model_->channel(model_->visible(0))));
     press(Action::west);EXPECT_EQ(model_->home_items()[1].size(),0u);
 }
 TEST_F(AppTest, LiveSelectionSurvivesMenuRecreation)
 {
-    move(Direction::down);move(Direction::down);move(Direction::right);
+    move(Direction::down);move(Direction::right);move(Direction::right);
     const auto selected=model_->view.focused_channel;ASSERT_FALSE(selected.empty());
     app_.reset();make_app();press(Action::confirm);
     ptv::PlayRequest request;ASSERT_TRUE(model_->take_play_request(&request));EXPECT_EQ(request.channel_id,selected);
 }
 TEST_F(AppTest, LiveCategoryChooserBackDoesNotLeaveThePage)
 {
-    move(Direction::down);move(Direction::right);press(Action::confirm);
+    move(Direction::down);move(Direction::right);
     press(Action::back);EXPECT_EQ(app_->tab(),1);
-    move(Direction::down);press(Action::confirm);ptv::PlayRequest request;EXPECT_TRUE(model_->take_play_request(&request));
+    move(Direction::right);press(Action::confirm);ptv::PlayRequest request;EXPECT_TRUE(model_->take_play_request(&request));
 }
 TEST_F(AppTest, MyListContainsFavoriteLiveChannelAndCanRemoveIt)
 {
@@ -343,9 +342,10 @@ TEST_F(AppTest, LanguagePickerIsModalPersistsChoiceAndExplainsRelaunch)
     while(app_->tab()!=5)press(Action::page_next);
     press(Action::north);ASSERT_TRUE(app_->language_picker_open());
     press(Action::page_next);EXPECT_EQ(app_->tab(),5);
-    for(int i=0;i<4;++i)move(Direction::down);
+    // Opens on index 8 (System language): Up -> 6 (zh), Up -> 4 (ar), Up -> 2 (es), Right -> 3 (pt = 6).
+    move(Direction::up);move(Direction::up);move(Direction::up);move(Direction::right);
     press(Action::confirm);EXPECT_FALSE(app_->language_picker_open());EXPECT_EQ(app_->settings().interface_language,6);
-    EXPECT_TRUE(app_->take_settings_changed());EXPECT_STREQ(ptv::interface_language(),"en");
+    EXPECT_TRUE(app_->take_settings_changed());EXPECT_STREQ(ptv::interface_language(),"pt");
     ASSERT_TRUE(ptv::save_settings(dir_,app_->settings()));auto restored=ptv::load_settings(dir_);
     EXPECT_EQ(restored.interface_language,6);ptv::set_interface_language(restored.interface_language);
     app_=std::make_unique<ptv::App>(*model_,font_set().fonts,7u,restored,"test");idle();
@@ -360,7 +360,7 @@ TEST_F(AppTest, LanguagePickerCanCancelAndIsReachableWithoutTriangle)
 }
 TEST_F(AppTest, ArabicMirrorsPhysicalHeaderNavigationAndAllMenuGlyphsExist)
 {
-    struct Entry {const char *key;std::array<const char*,5> texts;};
+    struct Entry {const char *key;std::array<const char*,7> texts;};
     const Entry entries[]={
 #include "tv/translations_cinema.inc"
     };
@@ -377,6 +377,18 @@ TEST_F(AppTest, ArabicMirrorsPhysicalHeaderNavigationAndAllMenuGlyphsExist)
         {
             const auto cp=hui::gfx::next_codepoint(ja_text,&ja_at);
             if(cp>0x20)EXPECT_TRUE(font_set().east_asian.has_glyph(cp))<<entry.key<<" ja codepoint "<<cp;
+        }
+        const std::string_view zh_text=entry.texts[5];std::size_t zh_at=0;
+        while(zh_at<zh_text.size())
+        {
+            const auto cp=hui::gfx::next_codepoint(zh_text,&zh_at);
+            if(cp>0x20)EXPECT_TRUE(font_set().east_asian.has_glyph(cp))<<entry.key<<" zh codepoint "<<cp;
+        }
+        const std::string_view ru_text=entry.texts[6];std::size_t ru_at=0;
+        while(ru_at<ru_text.size())
+        {
+            const auto cp=hui::gfx::next_codepoint(ru_text,&ru_at);
+            if(cp>0x20)EXPECT_TRUE(font_set().regular.has_glyph(cp))<<entry.key<<" ru codepoint "<<cp;
         }
     }
     ptv::set_interface_language(8);make_app();press(Action::page_next);ASSERT_EQ(app_->tab(),2);

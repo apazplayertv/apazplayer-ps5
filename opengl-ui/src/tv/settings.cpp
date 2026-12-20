@@ -38,7 +38,7 @@ Settings load_settings(const std::string &data_dir)
             settings.subtitle_color = value >= 0 && value <= 4 ? value : 0;
         else if (std::sscanf(line, "interface_language=%d", &value) == 1)
         {
-            settings.interface_language = value >= 0 && value <= 10 ? value : 0;
+            settings.interface_language = value >= 0 && value <= 12 ? value : 0;
             if (settings.interface_language != 0)
                 settings.language_chosen = true;
         }
@@ -76,9 +76,9 @@ Settings load_settings(const std::string &data_dir)
         else if (std::sscanf(line, "audio_surround=%d", &value) == 1)
             settings.audio_surround = value == 1;
         else if (std::sscanf(line, "preferred_audio_language=%d", &value) == 1)
-            settings.preferred_audio_language = value >= 0 && value <= 9 ? value : 0;
+            settings.preferred_audio_language = value >= 0 && value <= 11 ? value : 0;
         else if (std::sscanf(line, "preferred_subtitle_language=%d", &value) == 1)
-            settings.preferred_subtitle_language = value >= 0 && value <= 9 ? value : 0;
+            settings.preferred_subtitle_language = value >= 0 && value <= 11 ? value : 0;
         else if (std::sscanf(line, "auto_next_episode=%d", &value) == 1)
             settings.auto_next_episode = value != 0;
         else if (std::sscanf(line, "resolution=%d", &value) == 1)
@@ -109,11 +109,11 @@ bool save_settings(const std::string &data_dir, const Settings &settings)
     std::fprintf(file, "audio_normalization=%d\n", settings.audio_normalization ? 1 : 0);
     std::fprintf(file, "audio_surround=%d\n", settings.audio_surround ? 1 : 0);
     std::fprintf(file, "preferred_audio_language=%d\npreferred_subtitle_language=%d\nauto_next_episode=%d\n",
-                 std::clamp(settings.preferred_audio_language, 0, 9),
-                 std::clamp(settings.preferred_subtitle_language, 0, 9),
+                 std::clamp(settings.preferred_audio_language, 0, 11),
+                 std::clamp(settings.preferred_subtitle_language, 0, 11),
                  settings.auto_next_episode ? 1 : 0);
     std::fprintf(file, "interface_language=%d\nlanguage_chosen=%d\n",
-                 std::clamp(settings.interface_language, 0, 10),
+                 std::clamp(settings.interface_language, 0, 12),
                  settings.language_chosen ? 1 : 0);
     if (!settings.language_prompt_version.empty())
         std::fprintf(file, "language_prompt_version=%s\n",
@@ -208,6 +208,10 @@ std::string preferred_language_code(int preference, bool subtitle, const char *i
         return "ar";
     case 9:
         return "ja";
+    case 10:
+        return "zh";
+    case 11:
+        return "ru";
     default:
         return {};
     }
@@ -269,6 +273,21 @@ bool track_matches_language(const char *language, const char *title, const std::
                label.find("japon") != std::string::npos ||
                label.find("\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e") != std::string::npos ||
                has_word(label, "jp") || has_word(label, "jpn");
+    if (target == "zh")
+        return lang_is("zh") || lang_is("zho") || lang_is("chi") || lang_is("cmn") ||
+               label.find("chin") != std::string::npos ||
+               label.find("mandarin") != std::string::npos ||
+               label.find("\xe4\xb8\xad\xe6\x96\x87") != std::string::npos ||
+               label.find("\xe5\x9b\xbd\xe8\xaf\xad") != std::string::npos ||
+               label.find("\xe6\xb1\x89\xe8\xaf\xad") != std::string::npos ||
+               has_word(label, "zh") || has_word(label, "chi") || has_word(label, "chs") ||
+               has_word(label, "cht");
+    if (target == "ru")
+        return lang_is("ru") || lang_is("rus") ||
+               label.find("russia") != std::string::npos ||
+               label.find("russe") != std::string::npos ||
+               label.find("\xd1\x80\xd1\x83\xd1\x81\xd1\x81\xd0\xba") != std::string::npos ||
+               has_word(label, "ru") || has_word(label, "rus");
     return lang_is(target);
 }
 

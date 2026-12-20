@@ -20,9 +20,9 @@ constexpr int kRows = 7;
 constexpr float kLetterX = 1274.0f;
 constexpr float kLetterTop = 294.0f;
 constexpr float kLetterPitch = 22.0f;
-// The first is the default: the provider's newest additions, or a show's episodes in order.
-constexpr const char *kSorts[] = {"Recently added", "Title A-Z", "Title Z-A", "Newest year",
-                                  "Highest rating"};
+// The first is the default: the provider's own order (matching Windows), or a show's episodes in order.
+constexpr const char *kSorts[] = {"Ordre du fournisseur", "Recently added", "Title A-Z",
+                                  "Title Z-A", "Newest year", "Highest rating"};
 constexpr int kSortCount = static_cast<int>(std::size(kSorts));
 } // namespace
 int VodScreen::columns() const
@@ -58,10 +58,10 @@ void VodScreen::enter_letters()
 {
     auto &view = shared_.model.view;
     const auto row = *focused();
-    // A letter must lead to a continuous group, even after newest-first browsing.
-    if (view.vod_sort != 1)
+    // A letter must lead to a continuous group, even after provider/newest-first browsing.
+    if (view.vod_sort != 2)
     {
-        view.vod_sort = 1;
+        view.vod_sort = 2;
         sync();
         const auto kept = std::find_if(rows_.begin(), rows_.end(),
                                        [&](const Row &candidate)
@@ -188,36 +188,39 @@ void VodScreen::sync()
         for (const auto &[path, name] : ordered)
             rows_.push_back({Kind::category, name, path, 0});
         const bool episodes = view.vod_kind == static_cast<int>(VodKind::episodes);
-        std::stable_sort(items.begin(), items.end(),
-                         [&](const Row &left, const Row &right)
-                         {
-                             const auto &a = vod.details(catalog[left.item].id);
-                             const auto &b = vod.details(catalog[right.item].id);
-                             // Newest first, and titles added together keep the provider's
-                             // order. Titles without a date (0) follow by title, so a playlist,
-                             // which gives no dates, is listed by title as before.
-                             if (view.vod_sort == 0 && !episodes)
+        // Sort 0 is Provider order (matching Windows): keep exact catalog order for movies/series.
+        if (episodes || view.vod_sort != 0)
+        {
+            std::stable_sort(items.begin(), items.end(),
+                             [&](const Row &left, const Row &right)
                              {
-                                 const auto older = vod.added(left.item);
-                                 const auto newer = vod.added(right.item);
-                                 if (older != newer)
-                                     return older > newer;
-                                 if (older)
-                                     return false;
-                             }
-                             if (view.vod_sort == 2)
-                                 return left.text > right.text;
-                             if (view.vod_sort == 3 && a.year != b.year)
-                                 return a.year > b.year;
-                             if (view.vod_sort == 4 && std::strtof(a.rating.c_str(), nullptr) !=
-                                                           std::strtof(b.rating.c_str(), nullptr))
-                                 return std::strtof(a.rating.c_str(), nullptr) >
-                                        std::strtof(b.rating.c_str(), nullptr);
-                             if (episodes && view.vod_sort != 1)
-                                 return catalog[left.item].source_line <
-                                        catalog[right.item].source_line;
-                             return left.text < right.text;
-                         });
+                                 const auto &a = vod.details(catalog[left.item].id);
+                                 const auto &b = vod.details(catalog[right.item].id);
+                                 // Recently added: newest first, ties keep provider order,
+                                 // undated (0) follow by title.
+                                 if (view.vod_sort == 1 && !episodes)
+                                 {
+                                     const auto older = vod.added(left.item);
+                                     const auto newer = vod.added(right.item);
+                                     if (older != newer)
+                                         return older > newer;
+                                     if (older)
+                                         return false;
+                                 }
+                                 if (view.vod_sort == 3)
+                                     return left.text > right.text;
+                                 if (view.vod_sort == 4 && a.year != b.year)
+                                     return a.year > b.year;
+                                 if (view.vod_sort == 5 && std::strtof(a.rating.c_str(), nullptr) !=
+                                                               std::strtof(b.rating.c_str(), nullptr))
+                                     return std::strtof(a.rating.c_str(), nullptr) >
+                                            std::strtof(b.rating.c_str(), nullptr);
+                                 if (episodes && view.vod_sort != 2)
+                                     return catalog[left.item].source_line <
+                                            catalog[right.item].source_line;
+                                 return left.text < right.text;
+                             });
+        }
         rows_.insert(rows_.end(), std::make_move_iterator(items.begin()),
                      std::make_move_iterator(items.end()));
     }
@@ -232,7 +235,7 @@ void VodScreen::sync()
                 named.name = row.text;
                 row.key = sort_key(named);
             }
-        if (view.vod_sort == 1)
+        if (view.vod_sort == 2)
             std::stable_sort(rows_.begin(), rows_.end(),
                              [](const Row &left, const Row &right)
                              {

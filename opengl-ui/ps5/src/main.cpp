@@ -414,10 +414,11 @@ bool run_menu(ptv::Model &model, ptv::Settings *settings, const LastPlayback &la
         }
         if (east_asian_ref.font != nullptr)
         {
-            const bool is_ja = std::strcmp(ptv::interface_language(), "ja") == 0;
-            fonts.regular = is_ja ? east_asian_ref : latin_regular;
-            fonts.semibold = is_ja ? east_asian_ref : latin_semibold;
-            fonts.display = is_ja ? east_asian_ref : latin_display;
+            const char *lang = ptv::interface_language();
+            const bool is_cjk = std::strcmp(lang, "ja") == 0 || std::strcmp(lang, "zh") == 0;
+            fonts.regular = is_cjk ? east_asian_ref : latin_regular;
+            fonts.semibold = is_cjk ? east_asian_ref : latin_semibold;
+            fonts.display = is_cjk ? east_asian_ref : latin_display;
             fonts.hand = east_asian_ref;
         }
         if (!korean_loaded && model.uses_korean())
@@ -528,8 +529,9 @@ bool run_menu(ptv::Model &model, ptv::Settings *settings, const LastPlayback &la
         float portal_age = 0;
         while (!chosen)
         {
-            load_wide_faces(std::strcmp(ptv::interface_language(), "ja") == 0 ||
-                            app.language_picker_open()); // load CJK face for Japanese UI/picker or CJK lists
+            const char *ui_lang = ptv::interface_language();
+            load_wide_faces(std::strcmp(ui_lang, "ja") == 0 || std::strcmp(ui_lang, "zh") == 0 ||
+                            app.language_picker_open()); // load CJK face for Japanese/Chinese UI/picker or CJK lists
             const std::int64_t now = sys::monotonic_us();
             // Animation time is start-to-start (one full frame), and a hitch
             // must not teleport the animations.

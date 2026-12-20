@@ -8,7 +8,7 @@ namespace ptv
 // Call at startup before constructing screens. Unknown languages use English.
 void set_console_language(int language);
 const char *interface_language();
-// 0 follows the console; 1..10 select en/es/fr/de/it/pt/nl/ar/he/ja.
+// 0 follows the console; 1..12 select en/es/fr/de/it/pt/nl/ar/he/ja/zh/ru.
 void set_interface_language(unsigned choice);
 bool interface_rtl();
 // Only presentation text belongs here, never source IDs or provider metadata.
