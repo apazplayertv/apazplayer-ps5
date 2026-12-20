@@ -7,6 +7,7 @@
 #include "tv/draw.hpp"
 #include <chrono>
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <set>
 #include <cstdlib>
@@ -20,10 +21,29 @@ constexpr int kRows = 7;
 constexpr float kLetterX = 1274.0f;
 constexpr float kLetterTop = 294.0f;
 constexpr float kLetterPitch = 22.0f;
-// The first is the default: the provider's own order (matching Windows), or a show's episodes in order.
-constexpr const char *kSorts[] = {"Ordre du fournisseur", "Recently added", "Title A-Z",
+// The first is the default: newest additions (with 8K demoted on PS5), or a show's episodes in order.
+constexpr const char *kSorts[] = {"Recently added", "Ordre du fournisseur", "Title A-Z",
                                   "Title Z-A", "Newest year", "Highest rating"};
 constexpr int kSortCount = static_cast<int>(std::size(kSorts));
+
+bool is_8k_label(std::string_view text)
+{
+    for (std::size_t i = 0; i + 1 < text.size(); ++i)
+    {
+        const unsigned char c0 = static_cast<unsigned char>(text[i]);
+        const unsigned char c1 = static_cast<unsigned char>(text[i + 1]);
+        if (c0 == '8' && (c1 == 'k' || c1 == 'K'))
+        {
+            const bool left_ok = (i == 0) || !std::isalnum(static_cast<unsigned char>(text[i - 1]));
+            const bool right_ok =
+                (i + 2 >= text.size()) || !std::isalnum(static_cast<unsigned char>(text[i + 2]));
+            if (left_ok && right_ok)
+                return true;
+        }
+    }
+    return text.find("4320") != std::string_view::npos ||
+           text.find("7680") != std::string_view::npos;
+}
 } // namespace
 int VodScreen::columns() const
 {
@@ -188,39 +208,52 @@ void VodScreen::sync()
         for (const auto &[path, name] : ordered)
             rows_.push_back({Kind::category, name, path, 0});
         const bool episodes = view.vod_kind == static_cast<int>(VodKind::episodes);
-        // Sort 0 is Provider order (matching Windows): keep exact catalog order for movies/series.
-        if (episodes || view.vod_sort != 0)
+        const bool demote_8k =
+            !episodes && !is_8k_label(view.vod_category) && !is_8k_label(view.vod_query);
+        const auto is_8k_row = [&](const Row &row)
         {
-            std::stable_sort(items.begin(), items.end(),
-                             [&](const Row &left, const Row &right)
+            const auto ch = catalog[row.item];
+            return is_8k_label(ch.name) || is_8k_label(ch.group_title);
+        };
+        std::stable_sort(items.begin(), items.end(),
+                         [&](const Row &left, const Row &right)
+                         {
+                             if (demote_8k && (view.vod_sort == 0 || view.vod_sort == 1))
                              {
-                                 const auto &a = vod.details(catalog[left.item].id);
-                                 const auto &b = vod.details(catalog[right.item].id);
-                                 // Recently added: newest first, ties keep provider order,
-                                 // undated (0) follow by title.
-                                 if (view.vod_sort == 1 && !episodes)
-                                 {
-                                     const auto older = vod.added(left.item);
-                                     const auto newer = vod.added(right.item);
-                                     if (older != newer)
-                                         return older > newer;
-                                     if (older)
-                                         return false;
-                                 }
-                                 if (view.vod_sort == 3)
-                                     return left.text > right.text;
-                                 if (view.vod_sort == 4 && a.year != b.year)
-                                     return a.year > b.year;
-                                 if (view.vod_sort == 5 && std::strtof(a.rating.c_str(), nullptr) !=
-                                                               std::strtof(b.rating.c_str(), nullptr))
-                                     return std::strtof(a.rating.c_str(), nullptr) >
-                                            std::strtof(b.rating.c_str(), nullptr);
-                                 if (episodes && view.vod_sort != 2)
-                                     return catalog[left.item].source_line <
-                                            catalog[right.item].source_line;
-                                 return left.text < right.text;
-                             });
-        }
+                                 const bool l8k = is_8k_row(left);
+                                 const bool r8k = is_8k_row(right);
+                                 if (l8k != r8k)
+                                     return !l8k;
+                             }
+                             // Sort 1 is Provider order: keep exact catalog order (after 8K demotion).
+                             if (view.vod_sort == 1 && !episodes)
+                                 return false;
+                             const auto &a = vod.details(catalog[left.item].id);
+                             const auto &b = vod.details(catalog[right.item].id);
+                             // Sort 0 is Recently added: newest first, ties keep provider order,
+                             // undated (0) follow by title.
+                             if (view.vod_sort == 0 && !episodes)
+                             {
+                                 const auto older = vod.added(left.item);
+                                 const auto newer = vod.added(right.item);
+                                 if (older != newer)
+                                     return older > newer;
+                                 if (older)
+                                     return false;
+                             }
+                             if (view.vod_sort == 3)
+                                 return left.text > right.text;
+                             if (view.vod_sort == 4 && a.year != b.year)
+                                 return a.year > b.year;
+                             if (view.vod_sort == 5 && std::strtof(a.rating.c_str(), nullptr) !=
+                                                           std::strtof(b.rating.c_str(), nullptr))
+                                 return std::strtof(a.rating.c_str(), nullptr) >
+                                        std::strtof(b.rating.c_str(), nullptr);
+                             if (episodes && view.vod_sort != 2)
+                                 return catalog[left.item].source_line <
+                                        catalog[right.item].source_line;
+                             return left.text < right.text;
+                         });
         rows_.insert(rows_.end(), std::make_move_iterator(items.begin()),
                      std::make_move_iterator(items.end()));
     }

@@ -1306,12 +1306,7 @@ TEST_F(VodTest, NewestAdditionsComeFirstAndUndatedTitlesFollowByTitle)
             EXPECT_EQ(model.vod().added(undated), 0u) << catalog[undated].name;
         EXPECT_EQ(model.vod().added(99), 0u);
         EXPECT_EQ(model.view.vod_sort, 0);
-        // Default sort 0 keeps exact provider order (matching Windows).
-        EXPECT_EQ(screen.result_titles().front(), "Undated");
-        EXPECT_EQ(screen.result_titles().back(), "Middle");
-        // Sort 1 is Recently added.
-        model.view.vod_sort = 1;
-        screen.enter();
+        // Default sort 0 is Recently added.
         EXPECT_EQ(screen.result_titles(), newest);
         // One category, and a search, are in the same order.
         model.view.vod_all = false;
@@ -1325,14 +1320,19 @@ TEST_F(VodTest, NewestAdditionsComeFirstAndUndatedTitlesFollowByTitle)
         screen.enter();
         EXPECT_EQ(screen.result_titles(), (std::vector<std::string>{"Zed tie", "Ace tie"}));
         model.view.vod_query.clear();
-        // Title order is sort 2.
+        // Sort 1 is Provider order.
         model.view.vod_all = true;
+        model.view.vod_sort = 1;
+        screen.enter();
+        EXPECT_EQ(screen.result_titles().front(), "Undated");
+        EXPECT_EQ(screen.result_titles().back(), "Middle");
+        // Title order is sort 2.
         model.view.vod_sort = 2;
         screen.enter();
         auto titles = newest;
         std::sort(titles.begin(), titles.end());
         EXPECT_EQ(screen.result_titles(), titles);
-        model.view.vod_sort = 1;
+        model.view.vod_sort = 0;
         // A show's date is when its list entry last changed, or else when it was added.
         model.view.vod_kind = static_cast<int>(ptv::VodKind::series);
         screen.enter();
@@ -1351,7 +1351,6 @@ TEST_F(VodTest, NewestAdditionsComeFirstAndUndatedTitlesFollowByTitle)
     ptv::VodScreen screen(shared);
     model.view.vod_kind = static_cast<int>(ptv::VodKind::movies);
     model.view.vod_all = true;
-    model.view.vod_sort = 1;
     screen.enter();
     ASSERT_TRUE(settle(model));
     screen.update();
