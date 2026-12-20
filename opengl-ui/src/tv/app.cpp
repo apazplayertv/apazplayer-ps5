@@ -1450,17 +1450,15 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
     if (platform::license_poll(&license_))
     {
         sync_license_qr();
-        static bool trial_prompt_shown = false;
-        const bool no_sources_yet = !model.is_set_up(model.active_source());
+        static bool launch_qr_shown = false;
         if (license_.ready && (!license_.usable || license_.welcome_pending))
         {
             license_open_ = true;
-            trial_prompt_shown = true;
+            launch_qr_shown = true;
         }
-        else if (license_.ready && license_.status == "trial" && !trial_prompt_shown &&
-                 (no_sources_yet || license_.days_remaining <= 14))
+        else if (license_.ready && !launch_qr_shown)
         {
-            trial_prompt_shown = true;
+            launch_qr_shown = true;
             low_trial_shown_ = true;
             license_open_ = true;
         }
@@ -1919,21 +1917,71 @@ void App::draw_settings(ui::Canvas &canvas) const
         auto &draw=canvas.list;const auto &fonts=canvas.fonts;const auto &theme=shared_.theme;
         ui::text(draw,fonts.semibold,tr("Personnalisez ApazPlayer"),kMargin,214,47,theme.text);
         ui::text(draw,fonts.regular,tr("Choisissez une ambiance. Vos préférences sont mémorisées sur cette console."),kMargin,259,22,theme.text_muted);
-        const Rect appearance{96,305,1090,284},space{1210,305,614,284},comfort{96,615,1090,320},more{1210,615,614,320};
+        const Rect appearance{96,305,594,284},qr_card{714,305,472,284},space{1210,305,614,284},comfort{96,615,1090,320},more{1210,615,614,320};
         for(const auto &box:{appearance,space,comfort,more})draw.bordered_rect(box,15,tone::panel,1,theme.outline);
-        ui::text(draw,fonts.semibold,tr("Couleur du thème"),126,352,28,theme.text);
-        ui::text(draw,fonts.regular,tr("Une couleur pour vos envies du moment."),126,390,20,theme.text_muted);
+        draw.bordered_rect(qr_card,15,tone::panel,1.5f,tone::accent.with_alpha(0.55f));
+        ui::text(draw,fonts.semibold,tr("Couleur du thème"),122,350,26,theme.text);
+        ui::text(draw,fonts.regular,tr("Une couleur pour vos envies du moment."),122,384,18,theme.text_muted);
         const int order[]={0,1,3,2,4};const char *names[]={tr("Océan"),tr("Violet"),tr("Soleil"),tr("Forêt"),tr("Rose")};
         for(int i=0;i<5;++i)
         {
-            const int id=order[i];const Rect box{126+i*204.f,423,184,126};
+            const int id=order[i];const Rect box{122+i*110.f,422,98,130};
             const bool focused=settings_focus_==0&&settings_theme_focus_==id;
             draw.bordered_rect(box,11,tone::night,focused?3:1,focused?tone::accent:theme.outline);
-            draw.rounded_rect({box.x+19,box.y+16,146,44},8,cinema_accent(id));
+            draw.rounded_rect({box.x+10,box.y+14,78,42},7,cinema_accent(id));
             auto &instances=const_cast<std::vector<gfx::Instance>&>(draw.instances());instances.back().extra[3]=4096;
-            ui::text(draw,fonts.semibold,names[i],box.x+19,box.y+95,22,theme.text);
-            if(shared_.settings.theme==id)ui::text(draw,fonts.semibold,"✓",box.x+145,box.y+96,23,theme.text);
+            ui::text(draw,fonts.semibold,names[i],box.cx(),box.y+88,18,theme.text,gfx::Align::center);
+            if(shared_.settings.theme==id)ui::text(draw,fonts.semibold,"✓",box.cx(),box.y+116,19,tone::accent,gfx::Align::center);
         }
+
+        // Embedded live scannable QR Code card (right next to Theme)
+        const bool use_member_qr = member_qr_size_ > 0 && !member_qr_.empty();
+        const auto &qr_mods = use_member_qr ? member_qr_ : license_qr_;
+        const int qr_sz = use_member_qr ? member_qr_size_ : license_qr_size_;
+        const float qr_box_max = 220.0f;
+        const float qr_box_x = qr_card.x + 22.0f;
+        const float qr_box_y = qr_card.y + 32.0f;
+        if (qr_sz > 0 && !qr_mods.empty())
+        {
+            const float cell = std::floor(qr_box_max / (qr_sz + 4));
+            const float size = cell * (qr_sz + 4);
+            const float offset = std::floor((qr_box_max - size) * 0.5f);
+            const float rtl_w = draw.rtl_width();
+            const float ql = rtl_w > 0.0f ? (rtl_w - (qr_box_x + offset + size)) : (qr_box_x + offset);
+            gfx::ScopedRtl ltr(draw, 0.0f);
+            draw.rounded_rect({ql, qr_box_y + offset, size, size}, 12.0f, Color::rgb(0xffffff));
+            for (int y = 0; y < qr_sz; ++y)
+                for (int x = 0; x < qr_sz; ++x)
+                    if (qr_mods[static_cast<std::size_t>(y * qr_sz + x)])
+                        draw.rounded_rect({ql + (x + 2) * cell, qr_box_y + offset + (y + 2) * cell, cell, cell},
+                                          0.0f, Color::rgb(0x06101f));
+        }
+        else
+        {
+            draw.bordered_rect({qr_box_x, qr_box_y, qr_box_max, qr_box_max}, 12.0f,
+                               tone::night.with_alpha(0.6f), 1.0f, theme.outline);
+            ui::text(draw, fonts.semibold, "QR", qr_box_x + qr_box_max * 0.5f, qr_box_y + qr_box_max * 0.5f + 8.0f,
+                     28.0f, theme.text_muted, gfx::Align::center);
+        }
+        const float qinfo_x = qr_card.x + 260.0f;
+        ui::text(draw, fonts.semibold, tr("CODE MEMBRE"), qinfo_x, 356, 16, Color::rgb(0xfde68a));
+        ui::text(draw, fonts.mono, license_.member_code.empty() ? "..." : license_.member_code,
+                 qinfo_x, 392, 24, Color::rgb(0xfcd34d));
+        ui::text(draw, fonts.regular, tr("Connexion directe en 1 scan"), qinfo_x, 426, 16, theme.text_muted);
+        ui::text(draw, fonts.mono, "panel.apazplayer.com", qinfo_x, 466, 15, tone::accent);
+        ui::text(draw, fonts.mono, "/vip", qinfo_x, 488, 15, tone::accent);
+        const std::string qr_status =
+            license_.status == "active_lifetime"
+                ? tr("Actif À vie")
+                : (license_.status == "active_1y"
+                       ? tr("Actif 1 An")
+                       : (license_.status == "trial"
+                              ? (std::string(license_.days_remaining > 30 ? tr("Offert") : tr("Essai")) + " " +
+                                 std::to_string(std::max(0, license_.days_remaining)) + tr("j"))
+                              : tr("Expiré")));
+        draw.bordered_rect({qinfo_x, 514, 190, 36}, 18, tone::accent.with_alpha(0.14f), 1.2f,
+                           tone::accent.with_alpha(0.55f));
+        ui::text(draw, fonts.semibold, qr_status, qinfo_x + 95.0f, 538, 16, tone::accent, gfx::Align::center);
         ui::text(draw,fonts.semibold,tr("Votre espace"),1240,352,28,theme.text);
         if(!license_.member_code.empty())
         {
