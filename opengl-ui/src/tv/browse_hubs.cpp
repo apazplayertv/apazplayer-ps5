@@ -155,6 +155,16 @@ bool category_matches_language(std::string_view cat, std::string_view lang)
     return match_prefix("uk") || match_prefix("us") || match_prefix("en") ||
            low.find("english") != std::string::npos;
 }
+
+std::vector<Facet> ordered_live_categories(const Model &model)
+{
+    const auto raw = model.provider_categories();
+    std::vector<Facet> out(raw.begin(), raw.end());
+    std::stable_sort(out.begin(), out.end(),
+                     [&](const Facet &a, const Facet &b)
+                     { return model.category_pinned(a.value) && !model.category_pinned(b.value); });
+    return out;
+}
 } // namespace
 
 LiveHub::~LiveHub()
@@ -165,7 +175,7 @@ LiveHub::~LiveHub()
 
 void LiveHub::sync_category_focus()
 {
-    const auto cats = shared_.model.provider_categories();
+    const auto cats = ordered_live_categories(shared_.model);
     if (filter_ == 1)
     {
         category_focus_ = 0;
@@ -191,7 +201,7 @@ void LiveHub::sync_category_focus()
 void LiveHub::apply_category(int index)
 {
     auto &model = shared_.model;
-    const auto cats = model.provider_categories();
+    const auto cats = ordered_live_categories(model);
     const int count = static_cast<int>(cats.size()) + 2;
     category_focus_ = std::clamp(index, 0, std::max(0, count - 1));
     if (category_focus_ == 0)
@@ -424,8 +434,32 @@ void LiveHub::handle(const InputFrame &input, ui::Feedback &feedback)
 
     if (zone_ == Zone::categories)
     {
-        const auto cats = model.provider_categories();
+        const auto cats = ordered_live_categories(model);
         const int count = static_cast<int>(cats.size()) + 2;
+        if (input.is_pressed(Action::touch) && category_focus_ >= 2 && category_focus_ < count)
+        {
+            const auto name = cats[static_cast<std::size_t>(category_focus_ - 2)].value;
+            if (model.pin_category(name, !model.category_pinned(name)))
+            {
+                sync_category_focus();
+                feedback.play(audio::Cue::select);
+            }
+            else
+                feedback.play(audio::Cue::error);
+            return;
+        }
+        if (input.is_pressed(Action::west) && category_focus_ >= 2 && category_focus_ < count)
+        {
+            const auto name = cats[static_cast<std::size_t>(category_focus_ - 2)].value;
+            if (model.hide_category(name, true))
+            {
+                apply_category(1);
+                feedback.play(audio::Cue::select);
+            }
+            else
+                feedback.play(audio::Cue::error);
+            return;
+        }
         if (input.nav == Direction::up)
         {
             if (category_focus_ == 0)
@@ -580,7 +614,7 @@ void LiveHub::draw(ui::Canvas &canvas) const
     ui::text(draw, fonts.semibold, tr("Catégories"), cat_panel.x + 20, cat_panel.y + 34, 20,
              theme.text_muted);
 
-    const auto cats = model.provider_categories();
+    const auto cats = ordered_live_categories(model);
     const int cat_total = static_cast<int>(cats.size()) + 2;
     const int visible_cats = 9;
     const int first_cat = std::clamp(category_focus_ - 4, 0, std::max(0, cat_total - visible_cats));
@@ -591,10 +625,15 @@ void LiveHub::draw(ui::Canvas &canvas) const
         const Rect row{cat_panel.x + 12, cat_panel.y + 52 + slot * 62.f, cat_panel.w - 24, 54};
         const bool selected = (i == category_focus_);
         const bool focused = selected && zone_ == Zone::categories;
+        const bool pinned =
+            i >= 2 && model.category_pinned(cats[static_cast<std::size_t>(i - 2)].value);
         if (focused)
             draw.bordered_rect(row, 10, tone::accent.with_alpha(.22f), 2, tone::accent);
         else if (selected)
-            draw.rounded_rect(row, 10, tone::accent.with_alpha(.12f));
+            draw.bordered_rect(row, 10, tone::accent.with_alpha(.12f), 1,
+                               tone::accent.with_alpha(.55f));
+        else if (pinned)
+            draw.rounded_rect(row, 10, kWhite.with_alpha(.04f));
 
         std::string cat_name;
         unsigned cat_count = 0;
@@ -610,15 +649,19 @@ void LiveHub::draw(ui::Canvas &canvas) const
         }
         else
         {
-            cat_name = cats[static_cast<std::size_t>(i - 2)].value;
+            cat_name = (pinned ? "★  " : "") + cats[static_cast<std::size_t>(i - 2)].value;
             cat_count = static_cast<unsigned>(cats[static_cast<std::size_t>(i - 2)].count);
         }
         const std::string count_str = group_digits(cat_count);
-        const float count_w = fonts.regular.measure(count_str, 17);
+        const float count_w = std::max(44.f, fonts.semibold.measure(count_str, 15.f) + 20.f);
+        const Rect badge{row.x + row.w - count_w - 10.f, row.y + 13.f, count_w, 28.f};
+        draw.rounded_rect(badge, 14,
+                          selected ? tone::accent.with_alpha(.22f) : tone::night.with_alpha(.65f));
+        ui::text(draw, fonts.semibold, count_str, badge.cx(), badge.y + 19.f, 15.f,
+                 selected ? tone::accent : theme.text_muted, gfx::Align::center);
         text(draw, fonts, cat_name, row.x + 14, row.y + 34, 20, row.w - count_w - 36,
-             selected ? (focused ? kWhite : tone::accent) : theme.text, selected);
-        ui::text(draw, fonts.regular, count_str, row.x + row.w - count_w - 14, row.y + 34, 17,
-                 selected ? tone::accent : theme.text_muted);
+             selected ? (focused ? kWhite : tone::accent) : (pinned ? tone::accent : theme.text),
+             selected || pinned);
     }
     draw.pop_clip();
 

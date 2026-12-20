@@ -31,11 +31,11 @@ class VodScreen
     }
     bool categories_open() const
     {
-        return categories_open_;
+        return sidebar_focused_;
     }
     bool at_top() const
     {
-        return !details_open_ && !filters_open_ && !categories_open_ && !letters_focused_ &&
+        return !details_open_ && !filters_open_ && !sidebar_focused_ && !letters_focused_ &&
                (columns()==1 ? shared_.model.view.vod_focus < columns() : toolbar_focused_);
     }
     bool on_letters() const
@@ -81,9 +81,9 @@ class VodScreen
         bool hidden = false;
     };
     void rebuild_category_choices();
-    void open_categories();
-    void draw_categories(ui::Canvas &) const;
-    void handle_categories(const InputFrame &, ui::Feedback &);
+    void sync_sidebar_focus();
+    void draw_sidebar(ui::Canvas &) const;
+    void handle_sidebar(const InputFrame &, ui::Feedback &);
     // A row that stands for one movie or episode, with its artwork beside it.
     static bool shows_a_title(const Row &row);
     const Row *focused() const;
@@ -93,7 +93,7 @@ class VodScreen
     int top_ = 0;
     std::array<int, kLetterCount> letter_starts_{};
     bool letters_focused_ = false;
-    bool details_open_ = false, filters_open_ = false, categories_open_ = false;
+    bool details_open_ = false, filters_open_ = false, sidebar_focused_ = false;
     bool categories_show_hidden_ = false;
     int filter_focus_ = 0;
     int category_focus_ = 0, category_top_ = 0;

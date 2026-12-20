@@ -184,3 +184,6 @@
 {"Choisir", {"Select", "Elegir", "Escolher", "اختيار", "選択", "选择", "Выбрать"}},
 {"Voir masquées", {"Show hidden", "Ver ocultas", "Ver ocultas", "عرض المخفية", "非表示を表示", "显示已隐藏", "Показать скрытые"}},
 {"Fermer", {"Close", "Cerrar", "Fechar", "إغلاق", "閉じる", "关闭", "Закрыть"}},
+{"Tous les films", {"All movies", "Todas las películas", "Todos os filmes", "كل الأفلام", "すべての映画", "全部电影", "Все фильмы"}},
+{"Toutes les séries", {"All series", "Todas las series", "Todas as séries", "كل المسلسلات", "すべてのシリーズ", "全部剧集", "Все сериалы"}},
+{"Trier", {"Sort", "Ordenar", "Ordenar", "ترتيب", "並べ替え", "排序", "Сортировка"}},
