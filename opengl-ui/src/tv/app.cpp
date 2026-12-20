@@ -918,11 +918,30 @@ void App::handle_tabs(const InputFrame &input, ui::Feedback &feedback)
     {
         if (input.is_pressed(Action::confirm))
         {
-            if(shortcut_==0)open_search(feedback);
-            else {focus_tabs(false,feedback);show_tab(kCategories,true);}
+            if (shortcut_ == 0)
+            {
+                focus_tabs(false, feedback);
+                license_open_ = true;
+                platform::license_refresh();
+            }
+            else if (shortcut_ == 1)
+                open_search(feedback);
+            else
+            {
+                focus_tabs(false, feedback);
+                show_tab(kCategories, true);
+            }
         }
-        else if (input.nav == Direction::left && shortcut_==1) shortcut_=0;
-        else if (input.nav == Direction::right && shortcut_==0) shortcut_=1;
+        else if (input.nav == Direction::left && shortcut_ > 0)
+        {
+            --shortcut_;
+            feedback.play(audio::Cue::focus);
+        }
+        else if (input.nav == Direction::right && shortcut_ < 2)
+        {
+            ++shortcut_;
+            feedback.play(audio::Cue::focus);
+        }
         else if (input.nav == Direction::left)
         {
             search_focused_ = false;
@@ -1793,15 +1812,36 @@ void App::draw_header(ui::Canvas &canvas) const
              shared_.settings.larger_text ? 24.0f : 30.0f, shared_.theme.text);
 
     tabs_.draw(canvas);
-    const Rect lens{1690.0f, kHeaderY - 22.0f, 44.0f, 44.0f};
+    const Rect qr_btn{1656.0f, kHeaderY - 22.0f, 44.0f, 44.0f};
+    const Rect lens{1726.0f, kHeaderY - 22.0f, 44.0f, 44.0f};
+    const Rect cats{1796.0f, kHeaderY - 22.0f, 44.0f, 44.0f};
     ui::Painter paint(list, fonts, shared_.theme, canvas.glass);
-    paint.focus_ring(shortcut_==0?lens:Rect{1770,kHeaderY-22,44,44},22,search_focus_.value);
-    const gfx::Color ink = search_focused_ ? shared_.theme.text : shared_.theme.text_muted;
-    list.ring(lens.cx() - 3.0f, lens.cy() - 3.0f, 9.0f, 2.5f, ink);
-    list.line(lens.cx() + 4.0f, lens.cy() + 4.0f, lens.cx() + 11.0f, lens.cy() + 11.0f, 3.0f, ink);
+    paint.focus_ring(shortcut_ == 0 ? qr_btn : (shortcut_ == 1 ? lens : cats), 22, search_focus_.value);
 
+    // Mini QR Code shortcut icon (opens Member Area / QR playlist sync)
+    const gfx::Color qr_ink = (search_focused_ && shortcut_ == 0) ? tone::accent : shared_.theme.text_muted;
+    const float qx = qr_btn.cx() - 11.0f;
+    const float qy = qr_btn.cy() - 11.0f;
+    list.bordered_rect({qx, qy, 8.0f, 8.0f}, 1.5f, kClear, 1.8f, qr_ink);
+    list.rounded_rect({qx + 3.0f, qy + 3.0f, 2.0f, 2.0f}, 0.5f, qr_ink);
+    list.bordered_rect({qx + 14.0f, qy, 8.0f, 8.0f}, 1.5f, kClear, 1.8f, qr_ink);
+    list.rounded_rect({qx + 17.0f, qy + 3.0f, 2.0f, 2.0f}, 0.5f, qr_ink);
+    list.bordered_rect({qx, qy + 14.0f, 8.0f, 8.0f}, 1.5f, kClear, 1.8f, qr_ink);
+    list.rounded_rect({qx + 3.0f, qy + 17.0f, 2.0f, 2.0f}, 0.5f, qr_ink);
+    list.rounded_rect({qx + 14.0f, qy + 14.0f, 3.0f, 3.0f}, 0.6f, qr_ink);
+    list.rounded_rect({qx + 19.0f, qy + 14.0f, 3.0f, 3.0f}, 0.6f, qr_ink);
+    list.rounded_rect({qx + 14.0f, qy + 19.0f, 3.0f, 3.0f}, 0.6f, qr_ink);
+    list.rounded_rect({qx + 19.0f, qy + 19.0f, 3.0f, 3.0f}, 0.6f, qr_ink);
+
+    // Search magnifying glass icon
+    const gfx::Color search_ink = (search_focused_ && shortcut_ == 1) ? shared_.theme.text : shared_.theme.text_muted;
+    list.ring(lens.cx() - 3.0f, lens.cy() - 3.0f, 9.0f, 2.5f, search_ink);
+    list.line(lens.cx() + 4.0f, lens.cy() + 4.0f, lens.cx() + 11.0f, lens.cy() + 11.0f, 3.0f, search_ink);
+
+    // Categories 3x3 dots icon
+    const gfx::Color cats_ink = (search_focused_ && shortcut_ == 2) ? shared_.theme.text : shared_.theme.text_muted;
     for(int y=0;y<3;++y)for(int x=0;x<3;++x)
-        list.circle(1782+x*11.f,kHeaderY-11+y*11.f,2,shared_.theme.text);
+        list.circle(cats.cx() - 11.0f + x * 11.0f, kHeaderY - 11.0f + y * 11.0f, 2.0f, cats_ink);
     draw_status(canvas);
 }
 
