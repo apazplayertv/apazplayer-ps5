@@ -121,6 +121,7 @@ struct LicenseState
 };
 struct RemotePlaylist
 {
+    std::string id;   // optional remote identifier from the portal API
     std::string type; // "xtream" or "m3u"
     std::string name;
     std::string url;      // for m3u

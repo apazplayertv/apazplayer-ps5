@@ -504,18 +504,16 @@ bool Model::commit_source(SavedSource source, bool activate)
 
 int Model::sync_remote_playlists(const std::vector<platform::RemotePlaylist> &playlists)
 {
-    if (playlists.empty())
-        return 0;
-
     auto strip_trailing_slash = [](std::string s) {
         while (!s.empty() && s.back() == '/')
             s.pop_back();
         return s;
     };
 
-    int synced = 0;
+    int changed = 0;
     std::int64_t activate_id = 0;
     const bool had_active = is_set_up(active_source());
+    std::unordered_set<std::int64_t> kept_cloud_ids;
 
     for (const auto &pl : playlists)
     {
@@ -529,28 +527,65 @@ int Model::sync_remote_playlists(const std::vector<platform::RemotePlaylist> &pl
             continue;
 
         const std::string pl_name = pl.name.empty() ? "Portal" : pl.name;
+        const SavedSource *matched_cloud = nullptr;
+        const SavedSource *matched_local = nullptr;
+
+        // Pass 1: match an existing cloud source by stable remote_id (handles renames/URL edits).
+        if (!pl.id.empty())
+        {
+            for (const auto &s : sources_)
+            {
+                if (s.is_cloud && s.kind == kind && !s.remote_id.empty() && s.remote_id == pl.id)
+                {
+                    matched_cloud = &s;
+                    break;
+                }
+            }
+        }
+
+        // Pass 2: match by exact URL (+ username for Xtream), never by name alone.
+        if (!matched_cloud)
+        {
+            for (const auto &s : sources_)
+            {
+                if (s.kind != kind)
+                    continue;
+                const std::string existing_url = strip_trailing_slash(s.url);
+                const bool exact_match =
+                    kind == 2 ? (existing_url == raw_url && s.username == pl.username)
+                              : (existing_url == raw_url);
+                if (!exact_match)
+                    continue;
+                if (s.is_cloud)
+                {
+                    matched_cloud = &s;
+                    break;
+                }
+                if (!matched_local)
+                    matched_local = &s;
+            }
+        }
+
+        // If the user already configured the exact same source locally, leave it local and untouched.
+        if (!matched_cloud && matched_local)
+            continue;
+
         SavedSource source;
         bool already_identical = false;
-
-        for (const auto &s : sources_)
+        if (matched_cloud)
         {
-            if (s.kind != kind)
-                continue;
-            const std::string existing_url = strip_trailing_slash(s.url);
-            if (kind == 2 && s.username == pl.username &&
-                (existing_url == raw_url || s.name == pl_name))
+            source = *matched_cloud;
+            const std::string existing_url = strip_trailing_slash(source.url);
+            const bool creds_match =
+                kind == 2 ? (existing_url == raw_url && source.username == pl.username &&
+                             source.password == pl.password && source.name == pl_name &&
+                             source.remote_id == pl.id)
+                          : (existing_url == raw_url && source.name == pl_name &&
+                             source.remote_id == pl.id);
+            if (creds_match)
             {
-                source = s;
-                if (existing_url == raw_url && s.password == pl.password && s.name == pl_name)
-                    already_identical = true;
-                break;
-            }
-            if (kind == 1 && (existing_url == raw_url || (!pl.name.empty() && s.name == pl_name)))
-            {
-                source = s;
-                if (existing_url == raw_url && s.name == pl_name)
-                    already_identical = true;
-                break;
+                kept_cloud_ids.insert(source.id);
+                already_identical = true;
             }
         }
         if (already_identical)
@@ -559,22 +594,77 @@ int Model::sync_remote_playlists(const std::vector<platform::RemotePlaylist> &pl
         source.kind = kind;
         source.name = pl_name;
         source.url = raw_url;
+        source.is_cloud = true;
+        source.remote_id = pl.id;
         if (kind == 2)
         {
             source.username = pl.username;
             source.password = pl.password;
         }
         if (!library_.save_source(&source))
+        {
+            if (matched_cloud)
+                kept_cloud_ids.insert(matched_cloud->id);
             continue;
-        ++synced;
+        }
+        kept_cloud_ids.insert(source.id);
+        ++changed;
         if (source.id == selected_source_id_ || (!had_active && activate_id == 0))
             activate_id = source.id;
     }
 
-    if (synced > 0)
+    // Remove cloud sources (id > 4) that are no longer returned by the portal.
+    // Local sources are never deleted by cloud sync.
+    bool removed_active = false;
+    for (const auto &s : sources_)
+    {
+        if (!s.is_cloud || s.id <= 4 || kept_cloud_ids.count(s.id) != 0)
+            continue;
+        if (library_.remove_source(s.id))
+        {
+            ++changed;
+            if (s.id == selected_source_id_)
+                removed_active = true;
+        }
+    }
+
+    if (changed > 0)
     {
         sources_ = library_.sources();
-        if (activate_id != 0)
+        if (removed_active)
+        {
+            std::int64_t fallback_id = 0;
+            for (const auto &s : sources_)
+            {
+                if (s.kind > 0 && s.kind <= 5 && !s.url.empty())
+                {
+                    fallback_id = s.id;
+                    break;
+                }
+            }
+            if (fallback_id != 0)
+            {
+                use_saved_source(fallback_id);
+            }
+            else if (const auto *empty = saved_source(1))
+            {
+                enable_cinema(false);
+                vod_.invalidate_cache(true);
+                search_movies_.invalidate_cache(false);
+                search_shows_.invalidate_cache(false);
+                home_series_.invalidate_cache(false);
+                cinema_source_ = 0;
+                cinema_saved_source_ = 0;
+                library_.select_source(1);
+                select_source_record(*empty);
+                provider_category_.clear();
+                load_cache();
+                iptv::SaveActiveSource(path("iptv-active-source-v1.txt"), active_source_);
+                set_status(tr("No source"), Level::ready);
+                ++revision_;
+            }
+        }
+        else if (activate_id != 0)
         {
             if (activate_id == selected_source_id_)
             {
@@ -599,7 +689,7 @@ int Model::sync_remote_playlists(const std::vector<platform::RemotePlaylist> &pl
             ++revision_;
         }
     }
-    return synced;
+    return changed;
 }
 
 void Model::on_portal_address(const char *text, void *self)

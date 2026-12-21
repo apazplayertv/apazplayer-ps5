@@ -27,8 +27,8 @@ namespace
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.26";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.26 PS5";
+constexpr const char *kAppVersion = "1.0.27";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.27 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 constexpr std::int64_t kOfflineGraceSeconds = 72LL * 3600LL;
@@ -289,8 +289,11 @@ bool has_non_empty_file(const std::string &path)
     return false;
 }
 
-std::vector<ptv::platform::RemotePlaylist> parse_remote_playlists(const std::string &body)
+std::vector<ptv::platform::RemotePlaylist> parse_remote_playlists(const std::string &body,
+                                                                 bool *parsed_ok = nullptr)
 {
+    if (parsed_ok)
+        *parsed_ok = false;
     std::vector<ptv::platform::RemotePlaylist> out;
     std::size_t pos = body.find("\"playlists\"");
     if (pos == std::string::npos)
@@ -298,6 +301,8 @@ std::vector<ptv::platform::RemotePlaylist> parse_remote_playlists(const std::str
     pos = body.find('[', pos);
     if (pos == std::string::npos)
         return out;
+    if (parsed_ok)
+        *parsed_ok = true;
     ++pos;
     while (pos < body.size())
     {
@@ -334,6 +339,7 @@ std::vector<ptv::platform::RemotePlaylist> parse_remote_playlists(const std::str
             break;
         const std::string obj = body.substr(obj_start, i - obj_start);
         ptv::platform::RemotePlaylist pl;
+        pl.id = json_get_string(obj, "id");
         pl.type = json_get_string(obj, "type");
         pl.name = json_get_string(obj, "name");
         if (pl.type == "xtream")
@@ -355,8 +361,11 @@ std::vector<ptv::platform::RemotePlaylist> parse_remote_playlists(const std::str
     return out;
 }
 
-std::vector<ptv::platform::RemotePlaylist> fetch_remote_playlists(const std::string &token)
+std::vector<ptv::platform::RemotePlaylist> fetch_remote_playlists(const std::string &token,
+                                                                 bool *fetch_ok)
 {
+    if (fetch_ok)
+        *fetch_ok = false;
     if (token.empty())
         return {};
     std::string response;
@@ -385,7 +394,7 @@ std::vector<ptv::platform::RemotePlaylist> fetch_remote_playlists(const std::str
         curl_easy_cleanup(easy);
     }
     if (http_code >= 200 && http_code < 300)
-        return parse_remote_playlists(response);
+        return parse_remote_playlists(response, fetch_ok);
     return {};
 }
 
@@ -521,10 +530,11 @@ void *handshake_worker(void *)
     }
 
     std::vector<ptv::platform::RemotePlaylist> remote_playlists;
+    bool playlists_fetch_ok = false;
     if (http_code >= 200 && http_code < 300 && ok && next.usable)
     {
         const std::string token = json_get_string(response, "device_token");
-        remote_playlists = fetch_remote_playlists(token);
+        remote_playlists = fetch_remote_playlists(token, &playlists_fetch_ok);
     }
 
     const std::lock_guard<std::mutex> guard(g_lock);
@@ -532,7 +542,7 @@ void *handshake_worker(void *)
     if (already_dismissed)
         next.welcome_pending = false;
     g_state = next;
-    if (!remote_playlists.empty())
+    if (playlists_fetch_ok)
     {
         g_pending_playlists = std::move(remote_playlists);
         g_playlists_ready = true;
@@ -591,7 +601,7 @@ bool license_poll(LicenseState *state)
 bool license_take_playlists(std::vector<RemotePlaylist> *out)
 {
     const std::lock_guard<std::mutex> guard(g_lock);
-    if (!g_playlists_ready || g_pending_playlists.empty())
+    if (!g_playlists_ready)
         return false;
     if (out)
         *out = std::move(g_pending_playlists);

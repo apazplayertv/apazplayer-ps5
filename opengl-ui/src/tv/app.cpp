@@ -853,6 +853,8 @@ void App::tab_changed()
         break;
     case kSources:
         sources_.enter();
+        if (license_.usable && !license_.refreshing)
+            platform::license_refresh();
         break;
     case kVod:
     case kSeries:
@@ -1462,10 +1464,11 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
             low_trial_shown_ = true;
             license_open_ = true;
         }
-        if (license_open_ && !language_open_)
+        if (!language_open_ && (license_open_ || current_page_ == kSources))
         {
+            const float interval = license_open_ ? 10.0f : 30.0f;
             license_poll_timer_ += dt;
-            if (license_poll_timer_ >= 10.0f)
+            if (license_poll_timer_ >= interval)
             {
                 license_poll_timer_ = 0.0f;
                 if (!license_.refreshing)

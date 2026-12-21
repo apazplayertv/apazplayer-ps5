@@ -241,6 +241,8 @@ bool Library::open(const std::string &path)
         " ON DELETE CASCADE,headers TEXT NOT NULL);"
         "CREATE TABLE IF NOT EXISTS source_http (source INTEGER PRIMARY KEY REFERENCES sources(id)"
         " ON DELETE CASCADE,user_agent TEXT NOT NULL,referrer TEXT NOT NULL);"
+        "CREATE TABLE IF NOT EXISTS source_cloud (source INTEGER PRIMARY KEY REFERENCES sources(id)"
+        " ON DELETE CASCADE,remote_id TEXT NOT NULL);"
         "CREATE TABLE IF NOT EXISTS account_info (source INTEGER PRIMARY KEY REFERENCES sources(id)"
         " ON DELETE CASCADE,expires INTEGER NOT NULL,connections INTEGER NOT NULL,checked INTEGER "
         "NOT NULL);"
@@ -423,6 +425,12 @@ std::vector<SavedSource> Library::sources() const
             source.user_agent = http.string(0);
             source.referrer = http.string(1);
         }
+        Statement cloud(db_, "SELECT remote_id FROM source_cloud WHERE source=?1");
+        if (cloud.integer(1, source.id) && cloud.row())
+        {
+            source.is_cloud = true;
+            source.remote_id = cloud.string(0);
+        }
         if (valid_source(source))
         {
             if (source.kind == 2)
@@ -502,6 +510,17 @@ bool Library::save_source(SavedSource *source)
     Statement extra(db_, "INSERT INTO source_extra_headers VALUES(?1,?2) ON CONFLICT(source) "
                          "DO UPDATE SET headers=excluded.headers");
     saved = saved && extra.integer(1, id) && extra.text(2, source->extra_headers) && extra.done();
+    if (source->is_cloud)
+    {
+        Statement cloud(db_, "INSERT INTO source_cloud VALUES(?1,?2) ON CONFLICT(source) "
+                             "DO UPDATE SET remote_id=excluded.remote_id");
+        saved = saved && cloud.integer(1, id) && cloud.text(2, source->remote_id) && cloud.done();
+    }
+    else
+    {
+        Statement clear_cloud(db_, "DELETE FROM source_cloud WHERE source=?1");
+        saved = saved && clear_cloud.integer(1, id) && clear_cloud.done();
+    }
     if (saved && sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr) == SQLITE_OK)
     {
         source->id = id;

@@ -81,8 +81,11 @@ void SourcesScreen::sync()
             continue;
         ui::ListItem row;
         row.title = source_title(source);
-        row.subtitle = needs_setup(&source) ? tr("Not set up") : tr(schedule_name(source.schedule));
-        row.badge = source.id == model.selected_source_id() ? tr("In use") : "";
+        const std::string origin = tr(source.is_cloud ? "Cloud" : "Local");
+        row.subtitle = needs_setup(&source)
+                           ? tr("Not set up")
+                           : origin + " · " + std::string(tr(schedule_name(source.schedule)));
+        row.badge = source.id == model.selected_source_id() ? tr("In use") : origin;
         if (source.kind == 2)
         {
             const auto days = account_expiry_notice(source.account, platform::unix_time());
@@ -409,8 +412,9 @@ void SourcesScreen::draw(ui::Canvas &canvas) const
                  fonts.regular.font->fit(tr("XMLTV: ") + redact_address(guide_url), 20, width),
                  left, 488, 20, theme.text_muted);
     ui::text(draw, fonts.semibold,
-             tr("Refresh: ") + std::string(tr(schedule_name(source->schedule))), left, 510, 26,
-             theme.text);
+             tr("Refresh: ") + std::string(tr(schedule_name(source->schedule))) + " · " +
+                 std::string(tr(source->is_cloud ? "Cloud" : "Local")),
+             left, 510, 26, theme.text);
     if (source->kind == 2)
     {
         const auto &info = source->account;

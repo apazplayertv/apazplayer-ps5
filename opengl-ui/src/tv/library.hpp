@@ -55,6 +55,8 @@ struct SavedSource
     RefreshSchedule schedule = RefreshSchedule::daily;
     AccountInfo account{};
     std::string user_agent{}, referrer{}, extra_headers{};
+    bool is_cloud = false;
+    std::string remote_id{};
 };
 bool valid_source(const SavedSource &source);
 

@@ -1643,3 +1643,83 @@ TEST_F(ModelTest, AutomaticQualityIsExplicitAndNeedsTwoKnownBitrates)
     EXPECT_EQ(controls.quality_selection()->bandwidth, 1000000u);
     EXPECT_TRUE(controls.auto_quality_selection());
 }
+
+TEST_F(ModelTest, CloudAndLocalSourcesCoexistSwitchUpdateAndRemoveWithoutConflict)
+{
+    ptv::Library lib;
+    ASSERT_TRUE(lib.open(dir_ + "/prosperotv-library.sqlite3"));
+    ptv::SavedSource local;
+    local.kind = 1;
+    local.name = "Mon IPTV";
+    local.url = "https://local.example.invalid/list.m3u";
+    local.is_cloud = false;
+    ASSERT_TRUE(lib.save_source(&local));
+    ASSERT_TRUE(lib.select_source(local.id));
+    ASSERT_TRUE(lib.close());
+
+    ptv::Model model(dir_);
+    ASSERT_TRUE(model.open());
+    ASSERT_TRUE(settle(model));
+    ASSERT_EQ(model.selected_source_id(), local.id);
+
+    // Cloud playlist with the exact same name as local must NOT overwrite the local source.
+    std::vector<ptv::platform::RemotePlaylist> remote = {
+        {"cloud-1", "m3u", "Mon IPTV", "https://cloud.example.invalid/list.m3u", "", "", ""},
+        {"cloud-2", "xtream", "Cloud Xtream", "", "https://xtream.example.invalid", "user1", "pass1"},
+    };
+    EXPECT_EQ(model.sync_remote_playlists(remote), 2);
+    // Active local source must not be stolen when a cloud source arrives.
+    EXPECT_EQ(model.selected_source_id(), local.id);
+
+    const auto *kept_local = model.saved_source(local.id);
+    ASSERT_NE(kept_local, nullptr);
+    EXPECT_FALSE(kept_local->is_cloud);
+    EXPECT_EQ(kept_local->url, "https://local.example.invalid/list.m3u");
+
+    std::int64_t cloud1_id = 0;
+    std::int64_t cloud2_id = 0;
+    for (const auto &s : model.saved_sources())
+    {
+        if (s.is_cloud && s.remote_id == "cloud-1")
+            cloud1_id = s.id;
+        if (s.is_cloud && s.remote_id == "cloud-2")
+            cloud2_id = s.id;
+    }
+    ASSERT_GT(cloud1_id, 4);
+    ASSERT_GT(cloud2_id, 4);
+
+    // Updating cloud-1 by remote_id renames and updates URL in place without touching local.
+    remote[0].name = "Mon IPTV Cloud V2";
+    remote[0].url = "https://cloud.example.invalid/v2.m3u";
+    EXPECT_EQ(model.sync_remote_playlists(remote), 1);
+    const auto *updated_cloud1 = model.saved_source(cloud1_id);
+    ASSERT_NE(updated_cloud1, nullptr);
+    EXPECT_EQ(updated_cloud1->name, "Mon IPTV Cloud V2");
+    EXPECT_EQ(updated_cloud1->url, "https://cloud.example.invalid/v2.m3u");
+    EXPECT_EQ(model.saved_source(local.id)->url, "https://local.example.invalid/list.m3u");
+
+    // Switching from local to cloud-1 and back works cleanly.
+    ASSERT_TRUE(settle(model));
+    model.use_saved_source(cloud1_id);
+    EXPECT_EQ(model.selected_source_id(), cloud1_id);
+    ASSERT_TRUE(settle(model));
+    model.use_saved_source(local.id);
+    EXPECT_EQ(model.selected_source_id(), local.id);
+    ASSERT_TRUE(settle(model));
+
+    // Removing cloud-1 from remote list deletes only cloud-1, leaving local and cloud-2 intact.
+    remote.erase(remote.begin());
+    EXPECT_EQ(model.sync_remote_playlists(remote), 1);
+    EXPECT_EQ(model.saved_source(cloud1_id), nullptr);
+    EXPECT_NE(model.saved_source(cloud2_id), nullptr);
+    EXPECT_NE(model.saved_source(local.id), nullptr);
+
+    // Empty remote list deletes remaining cloud-2 while leaving local untouched.
+    model.use_saved_source(cloud2_id);
+    ASSERT_TRUE(settle(model));
+    EXPECT_EQ(model.sync_remote_playlists({}), 1);
+    EXPECT_EQ(model.saved_source(cloud2_id), nullptr);
+    EXPECT_NE(model.saved_source(local.id), nullptr);
+    EXPECT_NE(model.selected_source_id(), cloud2_id);
+    model.close();
+}
