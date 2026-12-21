@@ -650,19 +650,31 @@ void VodScreen::draw(ui::Canvas &canvas) const
     const auto accent = tone::accent;
     const auto panel = theme.surface;
     const auto lit = kWhite.with_alpha(0.16f);
-    const std::string heading = view.vod_kind < 0    ? tr("On demand")
-                                : view.vod_kind == 0 ? tr("Movies")
-                                : view.vod_kind == 1 ? tr("TV shows")
-                                                     : view.vod_series_name;
-    const auto &face = title_face(fonts, heading);
-    ui::text(draw, fonts.semibold, tr("VOTRE CATALOGUE"), kMargin, 163, 17, accent, gfx::Align::left,
-             3);
-    ui::text(draw, face, face.font->fit(readable(face, heading), 46, 1180), kMargin, 219, 46,
-             white);
-    const auto *source=model.saved_source(model.selected_source_id());
-    const std::string source_name=source?source->name:tr("Ajoutez une source pour retrouver votre catalogue.");
-    const auto &source_face=face_for(fonts,fonts.regular,source_name);
-    ui::text(draw,source_face,readable(source_face,source_name),kMargin,259,22,muted);
+    const bool compact_catalog =
+        view.vod_kind == int(VodKind::movies) || view.vod_kind == int(VodKind::series);
+    const auto *source = model.saved_source(model.selected_source_id());
+    if (compact_catalog)
+    {
+        ui::text(draw, fonts.semibold, tr("VOTRE CATALOGUE"), kMargin, 174, 18, accent,
+                 gfx::Align::left, 3);
+    }
+    else
+    {
+        const std::string heading = view.vod_kind < 0 ? tr("On demand") : view.vod_series_name;
+        const auto &face = title_face(fonts, heading);
+        ui::text(draw, fonts.semibold, tr("VOTRE CATALOGUE"), kMargin, 163, 17, accent,
+                 gfx::Align::left, 3);
+        ui::text(draw, face, face.font->fit(readable(face, heading), 46, 1180), kMargin, 219, 46,
+                 white);
+        if (view.vod_kind < 0)
+        {
+            const std::string source_name =
+                source ? source->name : tr("Ajoutez une source pour retrouver votre catalogue.");
+            const auto &source_face = face_for(fonts, fonts.regular, source_name);
+            ui::text(draw, source_face, readable(source_face, source_name), kMargin, 259, 22,
+                     muted);
+        }
+    }
     if (columns() > 1 && !rows_.empty() && view.vod_kind >= 0)
     {
         const int ps = page_size();
@@ -671,19 +683,23 @@ void VodScreen::draw(ui::Canvas &canvas) const
         const std::string page_label =
             std::string(tr("Page")) + " " + std::to_string(cur_page) + " / " +
             std::to_string(total_pages) + "  ·  " + group_digits(rows_.size());
-        ui::text(draw, fonts.semibold, page_label, 1824.0f, 259.0f, 20.0f, muted, gfx::Align::right);
+        ui::text(draw, fonts.semibold, page_label, 1824.0f, compact_catalog ? 174.0f : 259.0f,
+                 20.0f, muted, gfx::Align::right);
     }
     if(view.vod_kind!=int(VodKind::episodes))
     {
-        const Rect boxes[]={{96,290,762,63},{880,290,524,63},{1426,290,398,63}};
+        const float bar_y = compact_catalog ? 198.0f : 290.0f;
+        const float bar_h = compact_catalog ? 60.0f : 63.0f;
+        const Rect boxes[]={{96,bar_y,762,bar_h},{880,bar_y,524,bar_h},{1426,bar_y,398,bar_h}};
         const std::string labels[]={view.vod_query.empty()?tr("Rechercher un titre…"):view.vod_query,
             view.vod_category.empty()?tr("Toutes les catégories"):view.vod_category,
             std::string(tr(kSorts[std::clamp(view.vod_sort,0,kSortCount-1)]))};
         for(int i=0;i<3;++i)
         {
-            draw.bordered_rect(boxes[i],9,tone::panel,toolbar_focused_&&toolbar_focus_==i?2:1,toolbar_focused_&&toolbar_focus_==i?tone::accent:theme.outline);
-            const auto &font=face_for(fonts,fonts.regular,labels[i]);
-            ui::text(draw,font,font.font->fit(readable(font,labels[i]),22,boxes[i].w-40),boxes[i].x+20,boxes[i].y+40,22,muted);
+            const bool focused = toolbar_focused_ && toolbar_focus_ == i;
+            draw.bordered_rect(boxes[i],9,focused?tone::panel_lit:tone::panel,focused?2:1,focused?tone::accent:theme.outline);
+            const auto &font=face_for(fonts,focused?fonts.semibold:fonts.regular,labels[i]);
+            ui::text(draw,font,font.font->fit(readable(font,labels[i]),22,boxes[i].w-40),boxes[i].x+20,boxes[i].y+(compact_catalog?38.0f:40.0f),22,focused?white:muted);
         }
     }
     const auto poster = [&](const Row &row, Rect box, bool selected)
@@ -701,11 +717,23 @@ void VodScreen::draw(ui::Canvas &canvas) const
             image =
                 shared_.images.find(url.empty() ? std::string_view(view.vod_series_cover) : url);
         }
-        if (image.id)
+        if (image.id && image.width > 0 && image.height > 0)
         {
-            const float scale = std::min((box.w - 8) / image.width, (box.h - 8) / image.height);
-            const float w = image.width * scale, h = image.height * scale;
-            draw.image(image.id, {box.cx() - w / 2, box.cy() - h / 2, w, h}, {0, 0, 1, 1}, kWhite);
+            const Rect inner = box.inset(3.0f);
+            Rect uv{0, 0, 1, 1};
+            const float ratio = float(image.width) / float(image.height);
+            const float target = inner.w / inner.h;
+            if (ratio > target)
+            {
+                uv.w = target / ratio;
+                uv.x = (1.0f - uv.w) * 0.5f;
+            }
+            else
+            {
+                uv.h = ratio / target;
+                uv.y = (1.0f - uv.h) * 0.5f;
+            }
+            draw.image(image.id, inner, uv, kWhite, 9.0f);
         }
         else
         {
@@ -751,12 +779,14 @@ void VodScreen::draw(ui::Canvas &canvas) const
     }
     else if (columns() > 1)
     {
-        draw.push_clip({kMargin,366,1728,615});
+        const float clip_top = compact_catalog ? 274.0f : 366.0f;
+        const float grid_top = compact_catalog ? 290.0f : 385.0f;
+        draw.push_clip({kMargin, clip_top, 1728, 981.0f - clip_top});
         const int first=std::max(0,view.vod_focus/columns())*columns();
         for(int i=first;i<int(rows_.size())&&i<first+page_size();++i)
         {
             const auto &row=rows_[i];const int slot=i-first;
-            const float x=kMargin+(slot%columns())*292.f,y=385+(slot/columns())*448.f;
+            const float x=kMargin+(slot%columns())*292.f,y=grid_top+(slot/columns())*448.f;
             poster(row,{x,y,268,350},i==view.vod_focus&&!toolbar_focused_);
             const auto &font=face_for(fonts,fonts.semibold,row.text);
             ui::paragraph(draw,font,readable(font,row.text),x,y+383,22,268,27,white,2);
@@ -781,9 +811,10 @@ void VodScreen::draw(ui::Canvas &canvas) const
     }
     if (rows_.empty())
         ui::text(draw, fonts.regular,
-                 model.vod().busy() || model.vod().requested() ? tr("Loading…")
-                                                               : tr("No matching titles"),
-                 kMargin, 370, 30, muted);
+                 !source ? tr("Ajoutez une source pour retrouver votre catalogue.")
+                 : (model.vod().busy() || model.vod().requested()) ? tr("Loading…")
+                                                                   : tr("No matching titles"),
+                 kMargin, compact_catalog ? 320.0f : 370.0f, 30, muted);
     const auto status = model.vod().status();
     if(rows_.empty())ui::text(draw, fonts.regular, fonts.regular.font->fit(status, 19, 1050), kMargin, 951, 19,
              muted);

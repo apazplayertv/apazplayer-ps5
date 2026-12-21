@@ -571,20 +571,10 @@ void LiveHub::draw(ui::Canvas &canvas) const
     const std::string_view active_lang = interface_language();
     const bool is_cjk = active_lang == "ja" || active_lang == "zh";
 
-    // Header
-    ui::text(draw, fonts.semibold, tr("Vos chaînes"), kMargin, 206, 44, theme.text);
     const auto *source = model.saved_source(model.selected_source_id());
-    std::string subtitle = source && model.is_set_up(model.active_source())
-                               ? source->name + " · " + group_digits(model.channel_count()) + tr(" chaînes")
-                               : std::string(tr("Votre télévision, à votre rythme."));
-    if (filter_ == 1)
-        subtitle += std::string(" · ") + tr("★  Mes favoris");
-    else if (!model.provider_category().empty())
-        subtitle += " · " + model.provider_category();
-    text(draw, fonts, subtitle, kMargin, 250, 21, 1720, theme.text_muted);
 
-    // Compact Toolbar (Search | Sort | Dedup toggle)
-    const Rect tools[] = {{96, 276, 680, 56}, {796, 276, 440, 56}, {1256, 276, 568, 56}};
+    // Clean start directly with Compact Toolbar (Search | Sort | Dedup toggle)
+    const Rect tools[] = {{96, 166, 680, 56}, {796, 166, 440, 56}, {1256, 166, 568, 56}};
     std::string dedup_label = dedup_ ? std::string(tr("Doublons : Masqués"))
                                      : std::string(tr("Doublons : Tous"));
     if (dedup_ && hidden_duplicates_ > 0)
@@ -603,12 +593,12 @@ void LiveHub::draw(ui::Canvas &canvas) const
                            focused ? 2 : 1,
                            focused ? tone::accent
                                    : (active_dedup ? tone::accent.with_alpha(.45f) : theme.outline));
-        text(draw, fonts, labels[i], tools[i].x + 20, 312, 21, tools[i].w - 40,
+        text(draw, fonts, labels[i], tools[i].x + 20, 202, 21, tools[i].w - 40,
              focused || active_dedup ? theme.text : theme.text_muted, focused);
     }
 
-    // Left Panel: Categories (x=96, w=468, y=354..974)
-    const Rect cat_panel{96, 354, 468, 620};
+    // Left Panel: Categories (x=96, w=468, y=244..974)
+    const Rect cat_panel{96, 244, 468, 730};
     draw.bordered_rect(cat_panel, 14, tone::panel, zone_ == Zone::categories ? 2 : 1,
                        zone_ == Zone::categories ? tone::accent : theme.outline);
     ui::text(draw, fonts.semibold, tr("Catégories"), cat_panel.x + 20, cat_panel.y + 34, 20,
@@ -616,13 +606,13 @@ void LiveHub::draw(ui::Canvas &canvas) const
 
     const auto cats = ordered_live_categories(model);
     const int cat_total = static_cast<int>(cats.size()) + 2;
-    const int visible_cats = 9;
-    const int first_cat = std::clamp(category_focus_ - 4, 0, std::max(0, cat_total - visible_cats));
+    const int visible_cats = 11;
+    const int first_cat = std::clamp(category_focus_ - 5, 0, std::max(0, cat_total - visible_cats));
     draw.push_clip({cat_panel.x + 8, cat_panel.y + 46, cat_panel.w - 16, cat_panel.h - 54});
     for (int i = first_cat; i < cat_total && i < first_cat + visible_cats; ++i)
     {
         const int slot = i - first_cat;
-        const Rect row{cat_panel.x + 12, cat_panel.y + 52 + slot * 62.f, cat_panel.w - 24, 54};
+        const Rect row{cat_panel.x + 12, cat_panel.y + 52 + slot * 60.f, cat_panel.w - 24, 52};
         const bool selected = (i == category_focus_);
         const bool focused = selected && zone_ == Zone::categories;
         const bool pinned =
@@ -665,21 +655,21 @@ void LiveHub::draw(ui::Canvas &canvas) const
     }
     draw.pop_clip();
 
-    // Right Panel: Channels (x=586, w=1238, y=354..974)
+    // Right Panel: Channels (x=586, w=1238, y=244..974)
     const float right_x = 586.f;
     const std::string count_line =
         group_digits(rows_.size()) + " " + tr(rows_.size() == 1 ? "résultat" : "résultats") +
         "   ·   L2 / R2";
-    ui::text(draw, fonts.regular, count_line, right_x, 378, 19, theme.text_muted);
+    ui::text(draw, fonts.regular, count_line, right_x, 266, 19, theme.text_muted);
 
     const int first = std::max(0, focus_ / 2 - 2) * 2;
-    draw.push_clip({right_x - 4, 392, 1246, 582});
-    for (int i = first; i < static_cast<int>(rows_.size()) && i < first + 10; ++i)
+    draw.push_clip({right_x - 4, 280, 1246, 694});
+    for (int i = first; i < static_cast<int>(rows_.size()) && i < first + 12; ++i)
     {
         const Row &row_item = rows_[static_cast<std::size_t>(i)];
         const auto channel = model.channel(row_item.index);
         const int slot = i - first;
-        const Rect box{right_x + (slot % 2) * 628.f, 398.f + (slot / 2) * 112.f, 608.f, 96.f};
+        const Rect box{right_x + (slot % 2) * 628.f, 286.f + (slot / 2) * 112.f, 608.f, 96.f};
         const bool focused = (zone_ == Zone::channels && focus_ == i);
         draw.bordered_rect(box, 12, focused ? tone::panel_lit : tone::panel, focused ? 2 : 1,
                            focused ? tone::accent : theme.outline);
@@ -812,9 +802,8 @@ void SourcesHub::draw(ui::Canvas &canvas) const
     const auto &fonts = canvas.fonts;
     const auto &theme = shared_.theme;
     const auto &model = shared_.model;
-    ui::text(draw, fonts.semibold, tr("Vos sources"), kMargin, 212, 47, theme.text);
     ui::text(draw, fonts.regular, tr("Vos playlists et comptes IPTV, réunis dans votre espace."),
-             kMargin, 260, 22, theme.text_muted);
+             kMargin, 178, 23, theme.text_muted);
     std::vector<SavedSource> sources;
     for (const auto &source : model.saved_sources())
         if (source.kind >= 1 && source.kind <= 5 && !source.url.empty())
@@ -823,11 +812,15 @@ void SourcesHub::draw(ui::Canvas &canvas) const
     for (int i = first; i < int(sources.size()) + 3 && i < first + 6; ++i)
     {
         const int slot = i - first;
-        const Rect box{kMargin + (slot % 2) * 876.f, 323 + (slot / 2) * 211.f, 852, 185};
+        const Rect box{kMargin + (slot % 2) * 876.f, 220 + (slot / 2) * 216.f, 852, 188};
         const bool selected = i == focus_;
-        draw.bordered_rect(box, 15, tone::panel, selected ? 2 : 1,
-                           selected ? tone::accent : theme.outline);
         const bool existing = i < int(sources.size());
+        const bool is_active = existing && sources[i].id == model.selected_source_id();
+        draw.bordered_rect(box, 15, selected ? tone::panel_lit : tone::panel,
+                           selected ? 2 : (is_active ? 1.5f : 1),
+                           selected    ? tone::accent
+                           : is_active ? tone::accent.with_alpha(.55f)
+                                       : theme.outline);
         const bool is_m3u = i == int(sources.size());
         const bool is_xtream = i == int(sources.size()) + 1;
         const std::string title = existing   ? sources[i].name
@@ -840,13 +833,14 @@ void SourcesHub::draw(ui::Canvas &canvas) const
         text(draw, fonts, kicker, box.x + 28, box.y + 40, 17, 780, tone::accent, true);
         text(draw, fonts, title, box.x + 28, box.y + 88, 30, 780, theme.text, true);
         const std::string detail =
-            existing ? (sources[i].id == model.selected_source_id()
+            existing ? (is_active
                             ? tr("✓  Source active · Carré pour gérer")
                             : tr("Croix pour activer · Carré pour gérer"))
             : is_m3u ? tr("Utilisez l’adresse de votre playlist personnelle.")
             : is_xtream ? tr("Adresse du serveur, utilisateur et mot de passe.")
                         : tr("Scannez le QR code pour envoyer vos playlists depuis votre téléphone.");
-        text(draw, fonts, detail, box.x + 28, box.y + 142, 21, 780, theme.text_muted);
+        text(draw, fonts, detail, box.x + 28, box.y + 142, 21, 780,
+             is_active ? tone::accent : theme.text_muted, is_active);
     }
     if (actions_ || confirm_remove_)
     {

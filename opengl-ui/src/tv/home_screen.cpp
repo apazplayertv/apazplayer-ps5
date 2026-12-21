@@ -415,25 +415,24 @@ void HomeScreen::draw(ui::Canvas &canvas) const
 void HomeScreen::draw_saved(ui::Canvas &canvas) const
 {
     auto &draw=canvas.list;const auto &fonts=canvas.fonts;
-    ui::text(draw,fonts.semibold,tr("Ma liste"),kMargin,217,47,shared_.theme.text);
-    ui::text(draw,fonts.regular,tr("Vos envies et vos chaînes favorites, toujours à portée de main."),kMargin,261,22,shared_.theme.text_muted);
+    ui::text(draw,fonts.regular,tr("Vos envies et vos chaînes favorites, toujours à portée de main."),kMargin,178,23,shared_.theme.text_muted);
     const char *filters[]={tr("Tout"),tr("Films"),tr("Séries"),tr("TV en direct")};float x=kMargin;
     for(int i=0;i<4;++i)
     {
         const float w=fonts.semibold.measure(filters[i],21)+42;
-        const Rect chip{x,300,w,47};draw.rounded_rect(chip,24,i==saved_filter_?tone::accent:tone::panel);
+        const Rect chip{x,208,w,47};draw.rounded_rect(chip,24,i==saved_filter_?tone::accent:tone::panel);
         if(saved_focus_<0&&i==saved_filter_)draw.bordered_rect(chip.inset(-4),27,kClear,2,kWhite);
-        ui::text(draw,fonts.semibold,filters[i],x+21,331,21,i==saved_filter_?tone::ink:shared_.theme.text);
+        ui::text(draw,fonts.semibold,filters[i],x+21,239,21,i==saved_filter_?tone::ink:shared_.theme.text);
         x+=w+14;
     }
     if(saved_grid_.empty())
     {
-        ui::text(draw,fonts.semibold,tr("Votre liste n’attend que vous."),kMargin,475,35,shared_.theme.text);
-        ui::paragraph(draw,fonts.regular,tr("Ajoutez un film, une série ou une chaîne avec le bouton + ou Carré pour les retrouver ici."),kMargin,535,24,1100,38,shared_.theme.text_muted,3);
+        ui::text(draw,fonts.semibold,tr("Votre liste n’attend que vous."),kMargin,385,35,shared_.theme.text);
+        ui::paragraph(draw,fonts.regular,tr("Ajoutez un film, une série ou une chaîne avec le bouton Carré ou depuis sa fiche pour les retrouver ici."),kMargin,443,24,1100,38,shared_.theme.text_muted,3);
     }
     const int first=std::max(0,saved_focus_/visible-1)*visible;
     for(int i=first;i<int(saved_grid_.size())&&i<first+visible*2;++i)
-        tile(canvas,shared_,saved_grid_[i],{kMargin+((i-first)%visible)*card_step,393+((i-first)/visible)*276.f,card_width,170},i==saved_focus_);
+        tile(canvas,shared_,saved_grid_[i],{kMargin+((i-first)%visible)*card_step,296+((i-first)/visible)*276.f,card_width,170},i==saved_focus_);
     details(canvas);
 }
 }

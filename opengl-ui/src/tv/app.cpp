@@ -1915,26 +1915,12 @@ void App::draw_settings(ui::Canvas &canvas) const
     if(!settings_advanced_)
     {
         auto &draw=canvas.list;const auto &fonts=canvas.fonts;const auto &theme=shared_.theme;
-        ui::text(draw,fonts.semibold,tr("Personnalisez ApazPlayer"),kMargin,214,47,theme.text);
-        ui::text(draw,fonts.regular,tr("Choisissez une ambiance. Vos préférences sont mémorisées sur cette console."),kMargin,259,22,theme.text_muted);
-        const Rect appearance{96,305,594,284},qr_card{714,305,472,284},space{1210,305,614,284},comfort{96,615,1090,320},more{1210,615,614,320};
+        ui::text(draw,fonts.regular,tr("Choisissez une ambiance. Vos préférences sont mémorisées sur cette console."),kMargin,178,23,theme.text_muted);
+        const Rect qr_card{96,224,472,284},appearance{592,224,594,284},space{1210,224,614,284},comfort{96,538,1090,320},more{1210,538,614,320};
         for(const auto &box:{appearance,space,comfort,more})draw.bordered_rect(box,15,tone::panel,1,theme.outline);
         draw.bordered_rect(qr_card,15,tone::panel,1.5f,tone::accent.with_alpha(0.55f));
-        ui::text(draw,fonts.semibold,tr("Couleur du thème"),122,350,26,theme.text);
-        ui::text(draw,fonts.regular,tr("Une couleur pour vos envies du moment."),122,384,18,theme.text_muted);
-        const int order[]={0,1,3,2,4};const char *names[]={tr("Océan"),tr("Violet"),tr("Soleil"),tr("Forêt"),tr("Rose")};
-        for(int i=0;i<5;++i)
-        {
-            const int id=order[i];const Rect box{122+i*110.f,422,98,130};
-            const bool focused=settings_focus_==0&&settings_theme_focus_==id;
-            draw.bordered_rect(box,11,tone::night,focused?3:1,focused?tone::accent:theme.outline);
-            draw.rounded_rect({box.x+10,box.y+14,78,42},7,cinema_accent(id));
-            auto &instances=const_cast<std::vector<gfx::Instance>&>(draw.instances());instances.back().extra[3]=4096;
-            ui::text(draw,fonts.semibold,names[i],box.cx(),box.y+88,18,theme.text,gfx::Align::center);
-            if(shared_.settings.theme==id)ui::text(draw,fonts.semibold,"✓",box.cx(),box.y+116,19,tone::accent,gfx::Align::center);
-        }
 
-        // Embedded live scannable QR Code card (right next to Theme)
+        // Embedded live scannable QR Code card (left)
         const bool use_member_qr = member_qr_size_ > 0 && !member_qr_.empty();
         const auto &qr_mods = use_member_qr ? member_qr_ : license_qr_;
         const int qr_sz = use_member_qr ? member_qr_size_ : license_qr_size_;
@@ -1964,12 +1950,12 @@ void App::draw_settings(ui::Canvas &canvas) const
                      28.0f, theme.text_muted, gfx::Align::center);
         }
         const float qinfo_x = qr_card.x + 260.0f;
-        ui::text(draw, fonts.semibold, tr("CODE MEMBRE"), qinfo_x, 356, 16, Color::rgb(0xfde68a));
+        ui::text(draw, fonts.semibold, tr("CODE MEMBRE"), qinfo_x, qr_card.y + 51.0f, 16, Color::rgb(0xfde68a));
         ui::text(draw, fonts.mono, license_.member_code.empty() ? "..." : license_.member_code,
-                 qinfo_x, 392, 24, Color::rgb(0xfcd34d));
-        ui::text(draw, fonts.regular, tr("Connexion directe en 1 scan"), qinfo_x, 426, 16, theme.text_muted);
-        ui::text(draw, fonts.mono, "panel.apazplayer.com", qinfo_x, 466, 15, tone::accent);
-        ui::text(draw, fonts.mono, "/vip", qinfo_x, 488, 15, tone::accent);
+                 qinfo_x, qr_card.y + 87.0f, 24, Color::rgb(0xfcd34d));
+        ui::text(draw, fonts.regular, tr("Connexion directe en 1 scan"), qinfo_x, qr_card.y + 121.0f, 16, theme.text_muted);
+        ui::text(draw, fonts.mono, "panel.apazplayer.com", qinfo_x, qr_card.y + 161.0f, 15, tone::accent);
+        ui::text(draw, fonts.mono, "/vip", qinfo_x, qr_card.y + 183.0f, 15, tone::accent);
         const std::string qr_status =
             license_.status == "active_lifetime"
                 ? tr("Actif À vie")
@@ -1979,36 +1965,52 @@ void App::draw_settings(ui::Canvas &canvas) const
                               ? (std::string(license_.days_remaining > 30 ? tr("Offert") : tr("Essai")) + " " +
                                  std::to_string(std::max(0, license_.days_remaining)) + tr("j"))
                               : tr("Expiré")));
-        draw.bordered_rect({qinfo_x, 514, 190, 36}, 18, tone::accent.with_alpha(0.14f), 1.2f,
+        draw.bordered_rect({qinfo_x, qr_card.y + 209.0f, 190, 36}, 18, tone::accent.with_alpha(0.14f), 1.2f,
                            tone::accent.with_alpha(0.55f));
-        ui::text(draw, fonts.semibold, qr_status, qinfo_x + 95.0f, 538, 16, tone::accent, gfx::Align::center);
-        ui::text(draw,fonts.semibold,tr("Votre espace"),1240,352,28,theme.text);
+        ui::text(draw, fonts.semibold, qr_status, qinfo_x + 95.0f, qr_card.y + 233.0f, 16, tone::accent, gfx::Align::center);
+
+        // Theme color card (middle)
+        ui::text(draw,fonts.semibold,tr("Couleur du thème"),appearance.x+26.0f,appearance.y+45.0f,26,theme.text);
+        ui::text(draw,fonts.regular,tr("Une couleur pour vos envies du moment."),appearance.x+26.0f,appearance.y+79.0f,18,theme.text_muted);
+        const int order[]={0,1,3,2,4};const char *names[]={tr("Océan"),tr("Violet"),tr("Soleil"),tr("Forêt"),tr("Rose")};
+        for(int i=0;i<5;++i)
+        {
+            const int id=order[i];const Rect box{appearance.x+26.0f+i*110.f,appearance.y+117.0f,98,130};
+            const bool focused=settings_focus_==0&&settings_theme_focus_==id;
+            draw.bordered_rect(box,11,tone::night,focused?3:1,focused?tone::accent:theme.outline);
+            draw.rounded_rect({box.x+10,box.y+14,78,42},7,cinema_accent(id));
+            auto &instances=const_cast<std::vector<gfx::Instance>&>(draw.instances());instances.back().extra[3]=4096;
+            ui::text(draw,fonts.semibold,names[i],box.cx(),box.y+88,18,theme.text,gfx::Align::center);
+            if(shared_.settings.theme==id)ui::text(draw,fonts.semibold,"✓",box.cx(),box.y+116,19,tone::accent,gfx::Align::center);
+        }
+
+        ui::text(draw,fonts.semibold,tr("Votre espace"),1240,space.y+47.0f,28,theme.text);
         if(!license_.member_code.empty())
         {
-            const Rect mc_pill{1492,324,302,38};
+            const Rect mc_pill{1492,space.y+19.0f,302,38};
             draw.bordered_rect(mc_pill,9,tone::accent.with_alpha(0.12f),1.2f,tone::accent.with_alpha(0.5f));
             ui::text(draw,fonts.mono,std::string(tr("Code : "))+license_.member_code,mc_pill.x+151.f,mc_pill.y+26.f,18,tone::accent,gfx::Align::center);
         }
         const auto *source=shared_.model.saved_source(shared_.model.selected_source_id());
         const std::string name=source&&shared_.model.is_set_up(shared_.model.active_source())?source->name:tr("Aucune source");
         const auto &face=face_for(fonts,fonts.semibold,name);
-        ui::text(draw,face,face.font->fit(readable(face,name),25,544),1240,409,25,tone::accent);
-        ui::text(draw,fonts.regular,group_digits(shared_.model.counts().channels)+tr(" chaînes"),1240,453,22,theme.text_muted);
-        ui::text(draw,fonts.regular,tr("Favoris et historique conservés sur cette PS5."),1240,497,20,theme.text_muted);
-        const Rect source_button{1240,518,554,46};draw.rounded_rect(source_button,9,settings_focus_==5?tone::accent:tone::panel_lit);
-        ui::text(draw,fonts.semibold,tr("Gérer mes sources"),1261,548,21,settings_focus_==5?tone::ink:theme.text);
-        ui::text(draw,fonts.semibold,tr("Votre confort"),126,658,28,theme.text);
+        ui::text(draw,face,face.font->fit(readable(face,name),25,544),1240,space.y+104.0f,25,tone::accent);
+        ui::text(draw,fonts.regular,group_digits(shared_.model.counts().channels)+tr(" chaînes"),1240,space.y+148.0f,22,theme.text_muted);
+        ui::text(draw,fonts.regular,tr("Favoris et historique conservés sur cette PS5."),1240,space.y+192.0f,20,theme.text_muted);
+        const Rect source_button{1240,space.y+213.0f,554,46};draw.rounded_rect(source_button,9,settings_focus_==5?tone::accent:tone::panel_lit);
+        ui::text(draw,fonts.semibold,tr("Gérer mes sources"),1261,space.y+243.0f,21,settings_focus_==5?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,tr("Votre confort"),126,comfort.y+43.0f,28,theme.text);
         const char *labels[]={tr("Réduire les animations"),tr("Sons de l’interface"),tr("Agrandir les textes"),tr("Masquer les contenus adultes (+18)")};
         const bool values[]={shared_.settings.reduced_motion,shared_.settings.sounds,shared_.settings.larger_text,shared_.settings.hide_adult};
         for(int i=0;i<4;++i)
         {
-            const Rect box{120,680+i*60.f,1042,54};
+            const Rect box{120,comfort.y+65.0f+i*60.f,1042,54};
             if(settings_focus_==i+1)draw.bordered_rect(box,9,kClear,2,tone::accent);
             ui::text(draw,fonts.regular,labels[i],140,box.y+36,22,theme.text);
             ui::text(draw,fonts.semibold,values[i]?tr("Activé"):tr("Désactivé"),1137,box.y+36,21,values[i]?tone::accent:theme.text_muted,gfx::Align::right);
         }
-        ui::text(draw,fonts.semibold,tr("Lecture et application"),1240,656,26,theme.text);
-        const Rect lic_btn{1240,676,554,48},advanced{1240,732,554,48},about{1240,788,554,48},language{1240,844,554,48};
+        ui::text(draw,fonts.semibold,tr("Lecture et application"),1240,more.y+41.0f,26,theme.text);
+        const Rect lic_btn{1240,more.y+61.0f,554,48},advanced{1240,more.y+117.0f,554,48},about{1240,more.y+173.0f,554,48},language{1240,more.y+229.0f,554,48};
         std::string lic_label=tr("Activation & Licence (QR / MAC)");
         if(license_.ready)
         {
@@ -2018,16 +2020,16 @@ void App::draw_settings(ui::Canvas &canvas) const
             else lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Expiré");
         }
         draw.bordered_rect(lic_btn,9,settings_focus_==6?tone::accent:tone::accent.with_alpha(0.14f),1.5f,tone::accent.with_alpha(0.6f));
-        ui::text(draw,fonts.semibold,lic_label,1261,708,20,settings_focus_==6?tone::ink:tone::accent);
+        ui::text(draw,fonts.semibold,lic_label,1261,lic_btn.y+32.0f,20,settings_focus_==6?tone::ink:tone::accent);
         draw.rounded_rect(advanced,9,settings_focus_==7?tone::accent:tone::panel_lit);
         draw.bordered_rect(about,9,settings_focus_==8?tone::accent:tone::accent.with_alpha(0.10f),1.2f,tone::accent.with_alpha(0.45f));
-        ui::text(draw,fonts.semibold,tr("Paramètres avancés du lecteur"),1261,764,20,settings_focus_==7?tone::ink:theme.text);
-        ui::text(draw,fonts.semibold,tr("Espace Membre & Support (QR)"),1261,820,20,settings_focus_==8?tone::ink:tone::accent);
+        ui::text(draw,fonts.semibold,tr("Paramètres avancés du lecteur"),1261,advanced.y+32.0f,20,settings_focus_==7?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,tr("Espace Membre & Support (QR)"),1261,about.y+32.0f,20,settings_focus_==8?tone::ink:tone::accent);
         draw.bordered_rect(language,9,settings_focus_==9?tone::accent:tone::panel_lit,settings_focus_==9?2:0,theme.focus);
         const std::string language_label=std::string(tr("Langue de l’interface"))+" · "+language_name(shared_.settings.interface_language);
         const auto &language_face=face_for(fonts,fonts.semibold,language_label);
-        ui::text(draw,language_face,language_face.font->fit(readable(language_face,language_label),20,510),1261,876,20,settings_focus_==9?tone::ink:theme.text);
-        ui::text(draw,fonts.regular,"PS5 · "+version_+" · "+tr("Mises à jour manuelles"),1240,922,17,theme.text_muted);
+        ui::text(draw,language_face,language_face.font->fit(readable(language_face,language_label),20,510),1261,language.y+32.0f,20,settings_focus_==9?tone::ink:theme.text);
+        ui::text(draw,fonts.regular,"PS5 · "+version_+" · "+tr("Mises à jour manuelles"),1240,more.y+307.0f,17,theme.text_muted);
         return;
     }
     gfx::DrawList &list = canvas.list;

@@ -67,7 +67,42 @@ std::array<std::vector<Model::HomeItem>, 3> Model::cinema_items() const
     };
     if (search_movies_.loaded() && search_movies_.catalog().source_id==source) sample(search_movies_.catalog(), 0, &search_movies_);
     if (search_shows_.loaded() && search_shows_.catalog().source_id==source) sample(search_shows_.catalog(), 1, &search_shows_);
-    sample(catalog_, 2, nullptr);
+    // Live TV on Home: show the user's recently watched channels first (like Continue Watching for Live TV),
+    // then most-watched and favorites — never random unknown channels.
+    std::unordered_set<unsigned> added_live;
+    const auto push_live = [&](unsigned at)
+    {
+        if (rows[2].size() >= 24 || at == iptv::Catalog::npos || at >= catalog_.size()) return;
+        if (!added_live.insert(at).second) return;
+        const auto item = catalog_[at];
+        if (item.media_kind != iptv::MediaKind::live || !channel_visible(at)) return;
+        if (category_hidden(item.group_title)) return;
+        HomeItem card{std::string(item.id), std::string(item.name), std::string(item.group_title), std::string(item.tvg_logo)};
+        card.on_demand = false; card.cinema_kind = 2; card.source = source;
+        rows[2].push_back(std::move(card));
+    };
+    const auto last = library_.last_channel();
+    if (last.first == selected_source_id_ && !last.second.empty())
+        push_live(catalog_.Find(last.second));
+    for (const auto &id : user_.recent_channel_ids)
+        push_live(catalog_.Find(id));
+    std::vector<unsigned> watched;
+    for (unsigned at = 0; at < catalog_.size() && at < channel_history_.size(); ++at)
+        if (channel_history_[at].watches > 0 && !added_live.contains(at))
+            watched.push_back(at);
+    std::sort(watched.begin(), watched.end(),
+              [&](unsigned a, unsigned b)
+              {
+                  return channel_history_[a].watches == channel_history_[b].watches
+                             ? a < b
+                             : channel_history_[a].watches > channel_history_[b].watches;
+              });
+    for (unsigned at : watched) push_live(at);
+    for (const auto &id : favorite_order_)
+        push_live(catalog_.Find(id));
+    for (unsigned at : index_.order)
+        if (rows[2].size() < 24 && is_favorite(channel(at)))
+            push_live(at);
     return rows;
 }
 void Model::request_cinema_details(const HomeItem &item)
