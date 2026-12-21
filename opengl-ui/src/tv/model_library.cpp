@@ -128,6 +128,14 @@ void Model::select_source_record(const SavedSource &source)
                    source.extra_headers);
     if (source.kind == 1)
         vod_.configure_playlist(&catalog_);
+    if (changed)
+    {
+        search_movies_.invalidate_cache(false);
+        search_shows_.invalidate_cache(false);
+        home_series_.invalidate_cache(false);
+        cinema_source_ = 0;
+        cinema_saved_source_ = 0;
+    }
     refresh_counts();
     if (changed)
     {
@@ -473,13 +481,21 @@ bool Model::commit_source(SavedSource source, bool activate)
         return false;
     }
     sources_ = library_.sources();
-    // Editing the selected source must discard the old source's in-memory catalog.
+    // Editing the selected source must discard the old source's in-memory and VOD caches.
     if (source.id == selected_source_id_)
     {
+        vod_.invalidate_cache(true);
+        search_movies_.invalidate_cache(false);
+        search_shows_.invalidate_cache(false);
+        home_series_.invalidate_cache(false);
+        cinema_source_ = 0;
+        cinema_saved_source_ = 0;
         select_source_record(source);
         load_cache();
+        refresh();
+        return true;
     }
-    if (activate || source.id == selected_source_id_)
+    if (activate)
         use_saved_source(source.id);
     else
         ++revision_;
@@ -564,11 +580,19 @@ int Model::sync_remote_playlists(const std::vector<platform::RemotePlaylist> &pl
             {
                 if (const auto *rec = saved_source(activate_id))
                 {
+                    vod_.invalidate_cache(true);
+                    search_movies_.invalidate_cache(false);
+                    search_shows_.invalidate_cache(false);
+                    home_series_.invalidate_cache(false);
+                    cinema_source_ = 0;
+                    cinema_saved_source_ = 0;
                     select_source_record(*rec);
                     load_cache();
+                    refresh();
                 }
             }
-            use_saved_source(activate_id);
+            else
+                use_saved_source(activate_id);
         }
         else
         {
@@ -635,6 +659,12 @@ bool Model::remove_source(std::int64_t id)
     if (selected_source_id_ == id)
     {
         enable_cinema(false);
+        vod_.invalidate_cache(true);
+        search_movies_.invalidate_cache(false);
+        search_shows_.invalidate_cache(false);
+        home_series_.invalidate_cache(false);
+        cinema_source_ = 0;
+        cinema_saved_source_ = 0;
         if(const auto *empty=saved_source(1))
         {
             library_.select_source(1);select_source_record(*empty);provider_category_.clear();

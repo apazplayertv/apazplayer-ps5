@@ -509,6 +509,8 @@ void Model::adopt_catalog()
     vod_.playlist_updated();
     search_movies_.playlist_updated();
     search_shows_.playlist_updated();
+    if (vod_.available() && !vod_.loaded() && !vod_.busy() && view.vod_kind >= 0)
+        vod_.select(static_cast<VodKind>(view.vod_kind), view.vod_series, true);
     refresh_counts();
     if (!catalog_.empty())
         (void)library_.observe_channels(selected_source_id_, catalog_, platform::unix_time());
@@ -1361,11 +1363,16 @@ void Model::apply_account_password(const char *password)
 void Model::refresh()
 {
     enable_cinema(false);
+    cinema_source_ = 0;
+    cinema_saved_source_ = 0;
     cancel_source_check("Check stopped for source refresh");
     cancel_home_play();
     set_vod_overview(false);
     end_search();
-    vod_.stop();
+    vod_.invalidate_cache(true);
+    search_movies_.invalidate_cache(false);
+    search_shows_.invalidate_cache(false);
+    home_series_.invalidate_cache(false);
     stop_guide();
     next_schedule_check_ = platform::unix_time() + 3600;
     diag::event("channel list update asked: source=%d set up=%d already running=%d",

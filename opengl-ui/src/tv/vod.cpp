@@ -439,8 +439,20 @@ bool load_vod(const iptv::XtreamCredentials &account, VodKind kind, std::string_
             account, kind == VodKind::movies ? "get_vod_categories" : "get_series_categories",
             &url);
         step = "the categories";
-        categories_ok = fetch(url, &reply, control, headers) &&
-                        iptv::ParseXtreamCategories(reply, &categories) == iptv::XtreamStatus::ok;
+        const auto is_empty_json = [](std::string_view s)
+        {
+            const auto first = s.find_first_not_of(" \t\r\n");
+            if (first == std::string_view::npos)
+                return true;
+            const auto last = s.find_last_not_of(" \t\r\n");
+            const auto trimmed = s.substr(first, last - first + 1);
+            return trimmed == "null" || trimmed == "{}" || trimmed == "[]";
+        };
+        const bool cat_fetched = fetch(url, &reply, control, headers);
+        categories_ok =
+            cat_fetched &&
+            (is_empty_json(reply) ||
+             iptv::ParseXtreamCategories(reply, &categories) == iptv::XtreamStatus::ok);
         if (categories_ok)
         {
             step = "the list";
@@ -453,27 +465,35 @@ bool load_vod(const iptv::XtreamCredentials &account, VodKind kind, std::string_
             {
                 ListSplitter &splitter;
                 Parser &parser;
-            } state{splitter, parser};
+                std::string head;
+                std::size_t total_bytes = 0;
+            } state{splitter, parser, {}, 0};
             const iptv::http::ListSink sink{
                 [](void *self, const char *bytes, std::size_t count)
                 {
                     auto &s = *static_cast<State *>(self);
+                    s.total_bytes += count;
+                    if (s.head.size() < 64)
+                        s.head.append(bytes, std::min(count, 64 - s.head.size()));
                     // An entry the reader refuses is left out; the list goes on.
-                    return s.splitter.Feed({bytes, count},
-                                           [&](std::string_view item)
-                                           {
-                                               JsonReader reader(item);
-                                               if (!s.parser.item(&reader) || !reader.Finished())
-                                                   ++s.parser.skipped;
-                                               return true;
-                                           });
+                    const bool fed = s.splitter.Feed({bytes, count},
+                                                     [&](std::string_view item)
+                                                     {
+                                                         JsonReader reader(item);
+                                                         if (!s.parser.item(&reader) || !reader.Finished())
+                                                             ++s.parser.skipped;
+                                                         return true;
+                                                     });
+                    return fed || s.total_bytes <= 64;
                 },
                 &state};
             const auto response = platform::fetch_list(url.c_str(), sink, iptv::http::kMaxListBytes,
                                                        control, headers);
             list_result = response;
-            ok = response.status == iptv::http::Status::ok && splitter.complete() &&
-                 splitter.found();
+            const bool empty_valid = response.status == iptv::http::Status::ok &&
+                                     state.total_bytes <= 64 && is_empty_json(state.head);
+            ok = empty_valid || (response.status == iptv::http::Status::ok &&
+                                 splitter.complete() && splitter.found());
             if (!ok)
                 step = response.status != iptv::http::Status::ok ? "the list download"
                        : !splitter.found()                       ? "the list (no list in the reply)"
@@ -711,6 +731,41 @@ std::string VodLibrary::file() const
 std::string VodLibrary::cache_file(VodKind kind) const
 {
     return vod_file(cache_, kind, {});
+}
+void VodLibrary::invalidate_cache(bool remove_disk_files)
+{
+    stop();
+    if (remove_disk_files && !cache_.empty())
+    {
+        for (VodKind k : {VodKind::movies, VodKind::series})
+        {
+            const std::string path = vod_file(cache_, k, {});
+            std::remove(path.c_str());
+            std::remove((path + "-wal").c_str());
+            std::remove((path + "-shm").c_str());
+        }
+        if (kind_ == VodKind::episodes && !series_.empty())
+        {
+            const std::string ep = vod_file(cache_, VodKind::episodes, series_);
+            std::remove(ep.c_str());
+            std::remove((ep + "-wal").c_str());
+            std::remove((ep + "-shm").c_str());
+        }
+    }
+    key_.clear();
+    catalog_.Clear();
+    metadata_.clear();
+    summary_ = {};
+    parked_ = {};
+    light_ = false;
+    detail_id_.clear();
+    detail_provider_id_.clear();
+    wanted_id_.clear();
+    east_asian_ = korean_ = false;
+    loaded_ = false;
+    saved_ = 0;
+    truncated_ = false;
+    ++revision_;
 }
 void VodLibrary::note_scripts()
 {

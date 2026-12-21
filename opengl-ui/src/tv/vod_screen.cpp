@@ -326,7 +326,10 @@ void VodScreen::refresh()
         return;
     }
     if (view.vod_kind >= 0)
+    {
+        shared_.model.vod().invalidate_cache(true);
         shared_.model.vod().select(static_cast<VodKind>(view.vod_kind), view.vod_series, true);
+    }
 }
 bool VodScreen::back()
 {

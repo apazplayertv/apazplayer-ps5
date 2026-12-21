@@ -64,6 +64,7 @@ class VodLibrary
     void configure_like(const VodLibrary &source, bool reload = false);
     std::size_t find_series(std::string_view series, std::uint64_t source) const;
     void playlist_updated();
+    void invalidate_cache(bool remove_disk_files = true);
     // The list itself, read from its cache on the worker (loading() until in place).
     void select(VodKind kind, std::string series = {}, bool force = false);
     // The counts only: the summary from the cache, or a download that leaves just that.

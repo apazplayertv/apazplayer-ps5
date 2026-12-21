@@ -355,6 +355,12 @@ void LiveHub::searched(const char *value, void *self)
     hub.prompt_ = false;
     if (value)
     {
+        if (*value != '\0')
+        {
+            hub.filter_ = 0;
+            hub.category_focus_ = 1;
+            hub.shared_.model.set_provider_category("");
+        }
         hub.shared_.model.set_query(value);
         hub.focus_ = 0;
         hub.revision_ = ~0u;
@@ -388,7 +394,7 @@ void LiveHub::handle(const InputFrame &input, ui::Feedback &feedback)
             tool_ = std::min(2, tool_ + 1);
         else if (input.nav == Direction::down)
         {
-            if (tool_ == 0 && !model.provider_categories().empty())
+            if (tool_ == 0 && model.query().empty() && !model.provider_categories().empty())
                 zone_ = Zone::categories;
             else if (!rows_.empty())
             {

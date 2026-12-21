@@ -70,12 +70,13 @@ std::array<std::vector<Model::HomeItem>, 3> Model::cinema_items() const
     // Live TV on Home: show the user's recently watched channels first (like Continue Watching for Live TV),
     // then most-watched and favorites — never random unknown channels.
     std::unordered_set<unsigned> added_live;
-    const auto push_live = [&](unsigned at)
+    const auto push_live = [&](std::size_t at)
     {
         if (rows[2].size() >= 24 || at == iptv::Catalog::npos || at >= catalog_.size()) return;
-        if (!added_live.insert(at).second) return;
-        const auto item = catalog_[at];
-        if (item.media_kind != iptv::MediaKind::live || !channel_visible(at)) return;
+        const unsigned idx = static_cast<unsigned>(at);
+        if (!added_live.insert(idx).second) return;
+        const auto item = catalog_[idx];
+        if (item.media_kind != iptv::MediaKind::live || !channel_visible(idx)) return;
         if (category_hidden(item.group_title)) return;
         HomeItem card{std::string(item.id), std::string(item.name), std::string(item.group_title), std::string(item.tvg_logo)};
         card.on_demand = false; card.cinema_kind = 2; card.source = source;
