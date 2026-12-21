@@ -27,8 +27,8 @@ namespace
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.27";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.27 PS5";
+constexpr const char *kAppVersion = "1.0.28";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.28 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 constexpr std::int64_t kOfflineGraceSeconds = 72LL * 3600LL;
@@ -439,7 +439,8 @@ void *handshake_worker(void *)
     if (raw_lang)
     {
         const std::string l(raw_lang);
-        if (l == "fr" || l == "en" || l == "es" || l == "pt" || l == "ar")
+        if (l == "fr" || l == "en" || l == "es" || l == "pt" || l == "ar" ||
+            l == "ja" || l == "zh" || l == "ru" || l == "de" || l == "it" || l == "nl")
             panel_lang = l;
     }
     char counts_buf[256];

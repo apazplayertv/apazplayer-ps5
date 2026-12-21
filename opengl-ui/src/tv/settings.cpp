@@ -78,9 +78,9 @@ Settings load_settings(const std::string &data_dir)
         else if (std::sscanf(line, "audio_surround=%d", &value) == 1)
             settings.audio_surround = value == 1;
         else if (std::sscanf(line, "preferred_audio_language=%d", &value) == 1)
-            settings.preferred_audio_language = value >= 0 && value <= 11 ? value : 0;
+            settings.preferred_audio_language = value >= 0 && value <= 12 ? value : 0;
         else if (std::sscanf(line, "preferred_subtitle_language=%d", &value) == 1)
-            settings.preferred_subtitle_language = value >= 0 && value <= 11 ? value : 0;
+            settings.preferred_subtitle_language = value >= 0 && value <= 12 ? value : 0;
         else if (std::sscanf(line, "auto_next_episode=%d", &value) == 1)
             settings.auto_next_episode = value != 0;
         else if (std::sscanf(line, "resolution=%d", &value) == 1)
@@ -112,8 +112,8 @@ bool save_settings(const std::string &data_dir, const Settings &settings)
     std::fprintf(file, "audio_normalization=%d\n", settings.audio_normalization ? 1 : 0);
     std::fprintf(file, "audio_surround=%d\n", settings.audio_surround ? 1 : 0);
     std::fprintf(file, "preferred_audio_language=%d\npreferred_subtitle_language=%d\nauto_next_episode=%d\n",
-                 std::clamp(settings.preferred_audio_language, 0, 11),
-                 std::clamp(settings.preferred_subtitle_language, 0, 11),
+                 std::clamp(settings.preferred_audio_language, 0, 12),
+                 std::clamp(settings.preferred_subtitle_language, 0, 12),
                  settings.auto_next_episode ? 1 : 0);
     std::fprintf(file, "interface_language=%d\nlanguage_chosen=%d\n",
                  std::clamp(settings.interface_language, 0, 12),
@@ -215,6 +215,8 @@ std::string preferred_language_code(int preference, bool subtitle, const char *i
         return "zh";
     case 11:
         return "ru";
+    case 12:
+        return "nl";
     default:
         return {};
     }

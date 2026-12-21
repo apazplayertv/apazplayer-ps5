@@ -361,7 +361,7 @@ TEST_F(AppTest, LanguagePickerCanCancelAndIsReachableWithoutTriangle)
 }
 TEST_F(AppTest, ArabicMirrorsPhysicalHeaderNavigationAndAllMenuGlyphsExist)
 {
-    struct Entry {const char *key;std::array<const char*,7> texts;};
+    struct Entry {const char *key;std::array<const char*,10> texts;};
     const Entry entries[]={
 #include "tv/translations_cinema.inc"
     };
@@ -385,11 +385,14 @@ TEST_F(AppTest, ArabicMirrorsPhysicalHeaderNavigationAndAllMenuGlyphsExist)
             const auto cp=hui::gfx::next_codepoint(zh_text,&zh_at);
             if(cp>0x20)EXPECT_TRUE(font_set().east_asian.has_glyph(cp))<<entry.key<<" zh codepoint "<<cp;
         }
-        const std::string_view ru_text=entry.texts[6];std::size_t ru_at=0;
-        while(ru_at<ru_text.size())
+        for(const int idx : {6, 7, 8, 9})
         {
-            const auto cp=hui::gfx::next_codepoint(ru_text,&ru_at);
-            if(cp>0x20)EXPECT_TRUE(font_set().regular.has_glyph(cp))<<entry.key<<" ru codepoint "<<cp;
+            const std::string_view lat_text=entry.texts[idx];std::size_t lat_at=0;
+            while(lat_at<lat_text.size())
+            {
+                const auto cp=hui::gfx::next_codepoint(lat_text,&lat_at);
+                if(cp>0x20)EXPECT_TRUE(font_set().regular.has_glyph(cp))<<entry.key<<" idx "<<idx<<" codepoint "<<cp;
+            }
         }
     }
     ptv::set_interface_language(8);make_app();press(Action::page_next);ASSERT_EQ(app_->tab(),2);

@@ -111,8 +111,8 @@ std::vector<std::string> clock_choices(bool off)
 constexpr const char *kTabNames[] = {"Home",    "Live TV",  "On demand", "Favorites",
                                      "Sources", "Settings", "About", "Series", "Categories"};
 constexpr int kNavigation[] = {0,1,2,7,3,4,5};
-constexpr int kQuickLanguages[]={1,3,2,6,8,10,11,12,0};
-constexpr int kQuickLanguageCount=9;
+constexpr int kQuickLanguages[]={1,3,2,6,4,5,7,8,10,11,12,0};
+constexpr int kQuickLanguageCount=12;
 const char *language_name(int choice)
 {
     switch(choice){case 1:return "English";case 2:return "Español";case 3:return "Français";
@@ -245,14 +245,16 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     form_
         .add_choice(kRowPreferredAudio, tr("Langue audio préférée"),
                     {tr("Suivre l’interface"), tr("Originale"), "Français", "English", "Español",
-                     "Deutsch", "Italiano", "Português", "العربية", "日本語", "中文", "Русский"},
+                     "Deutsch", "Italiano", "Português", "العربية", "日本語", "中文", "Русский",
+                     "Nederlands"},
                     settings.preferred_audio_language)
         .description =
         tr("Sélectionne automatiquement cette piste audio au lancement d’un film ou épisode.");
     form_
         .add_choice(kRowPreferredSubtitle, tr("Sous-titres préférés"),
                     {tr("Désactivés"), tr("Suivre l’interface"), "Français", "English", "Español",
-                     "Deutsch", "Italiano", "Português", "العربية", "日本語", "中文", "Русский"},
+                     "Deutsch", "Italiano", "Português", "العربية", "日本語", "中文", "Русский",
+                     "Nederlands"},
                     settings.preferred_subtitle_language)
         .description =
         tr("Active automatiquement ces sous-titres au lancement lorsqu’ils sont disponibles.");
@@ -371,16 +373,20 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
                 language_choice_ = 2;
             else if (active_lang == "pt")
                 language_choice_ = 3;
-            else if (active_lang == "ar")
+            else if (active_lang == "de")
                 language_choice_ = 4;
-            else if (active_lang == "ja")
+            else if (active_lang == "it")
                 language_choice_ = 5;
-            else if (active_lang == "zh")
+            else if (active_lang == "nl")
                 language_choice_ = 6;
-            else if (active_lang == "ru")
+            else if (active_lang == "ar")
                 language_choice_ = 7;
-            else if (active_lang == "de" || active_lang == "it" || active_lang == "nl")
-                language_choice_ = 8; // Keep PS5 system language for DE/IT/NL
+            else if (active_lang == "ja")
+                language_choice_ = 8;
+            else if (active_lang == "zh")
+                language_choice_ = 9;
+            else if (active_lang == "ru")
+                language_choice_ = 10;
         }
         set_interface_language(static_cast<unsigned>(kQuickLanguages[language_choice_]));
         tabs_.set_tabs({{tr("Accueil")},{tr("TV en direct")},{tr("Films")},{tr("Séries")},{tr("Ma liste")},{tr("Sources")},{tr("Paramètres")}});
@@ -495,10 +501,10 @@ void App::set_pairing_info(std::string url, std::string code, unsigned seconds, 
         pair_url_ = std::move(url);
         pair_qr_.clear();
         pair_qr_size_ = 0;
-        uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(5)];
+        uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(8)];
         uint8_t temporary[sizeof(qr)];
         if (!pair_url_.empty() &&
-            qrcodegen_encodeText(pair_url_.c_str(), temporary, qr, qrcodegen_Ecc_MEDIUM, 1, 5,
+            qrcodegen_encodeText(pair_url_.c_str(), temporary, qr, qrcodegen_Ecc_MEDIUM, 1, 8,
                                  qrcodegen_Mask_AUTO, true))
         {
             pair_qr_size_ = qrcodegen_getSize(qr);
@@ -661,7 +667,7 @@ void App::draw_license(ui::Canvas &canvas) const
             for (int x = 0; x < qsize; ++x)
                 if (modules[static_cast<std::size_t>(y * qsize + x)])
                     list.rounded_rect({qr_left + (x + 3) * cell, top + offset + (y + 3) * cell, cell, cell},
-                                      0, Color::rgb(0x06101f));
+                                      0, Color::rgb(0x000000));
     };
 
     // --- LEFT HERO CARD: Single Unified Member & Activation QR Code ---
@@ -1061,8 +1067,14 @@ void App::apply_settings()
     diag::set_enabled(next.diagnostics);
     if (!shared_.settings.diagnostics && next.diagnostics)
         diag::event("diagnostic log turned on in Settings");
+    const bool lang_changed = next.interface_language != shared_.settings.interface_language;
     shared_.settings = next;
     settings_changed_ = true;
+    if (lang_changed)
+    {
+        set_interface_language(static_cast<unsigned>(next.interface_language));
+        sync_license_qr();
+    }
     diag::event("settings: reduce motion=%d sounds=%d volume=%d menu sharpness=%d diagnostics=%d "
                 "normalization=%d surround=%d",
                 next.reduced_motion ? 1 : 0, next.sounds ? 1 : 0, next.volume, next.resolution,
@@ -1568,27 +1580,23 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
         const int prev_choice = language_choice_;
         if (input.nav == Direction::left)
         {
-            if (language_choice_ < 8 && (language_choice_ % 2) == 1)
+            if ((language_choice_ % 2) == 1)
                 language_choice_ -= 1;
         }
         else if (input.nav == Direction::right)
         {
-            if (language_choice_ < 8 && (language_choice_ % 2) == 0)
+            if ((language_choice_ % 2) == 0 && language_choice_ + 1 < kQuickLanguageCount)
                 language_choice_ += 1;
         }
         else if (input.nav == Direction::up)
         {
-            if (language_choice_ == 8)
-                language_choice_ = 6;
-            else if (language_choice_ >= 2)
+            if (language_choice_ >= 2)
                 language_choice_ -= 2;
         }
         else if (input.nav == Direction::down)
         {
-            if (language_choice_ < 6)
+            if (language_choice_ + 2 < kQuickLanguageCount)
                 language_choice_ += 2;
-            else if (language_choice_ < 8)
-                language_choice_ = 8;
         }
         if (language_choice_ != prev_choice)
         {
@@ -1890,27 +1898,24 @@ void App::draw_language_picker(ui::Canvas &canvas) const
     const bool is_cjk = active_lang == "ja" || active_lang == "zh";
     const char *check_mark = is_cjk ? "[OK]" : "✓";
     draw.rounded_rect({0,0,1920,1080},0,tone::night.with_alpha(.91f));
-    draw.bordered_rect({390,174,1140,732},20,tone::panel,1,theme.outline);
-    ui::text(draw,fonts.semibold,tr("Choisir la langue"),434,236,36,theme.text);
-    ui::text(draw,fonts.regular,tr("Appliquée immédiatement"),434,276,21,theme.text_muted);
+    draw.bordered_rect({390,148,1140,784},20,tone::panel,1,theme.outline);
+    ui::text(draw,fonts.semibold,tr("Choisir la langue"),434,206,36,theme.text);
+    ui::text(draw,fonts.regular,tr("Appliquée immédiatement"),434,244,21,theme.text_muted);
     for(int i=0;i<kQuickLanguageCount;++i)
     {
-        const bool full_width = (i == 8);
         const int col = i % 2;
         const int r = i / 2;
-        const Rect row = full_width
-            ? Rect{430.f, 662.f, 1060.f, 72.f}
-            : Rect{430.f + col * 542.f, 310.f + r * 86.f, 518.f, 72.f};
+        const Rect row{430.f + col * 542.f, 278.f + r * 84.f, 518.f, 70.f};
         if(i==language_choice_)draw.bordered_rect(row,10,tone::accent.with_alpha(.16f),2,tone::accent);
         else draw.bordered_rect(row,10,tone::night.with_alpha(.35f),1,theme.outline.with_alpha(.55f));
         const std::string name=language_name(kQuickLanguages[i]);const auto &face=face_for(fonts,fonts.semibold,name);
-        ui::text(draw,face,readable(face,name),row.x+26.f,row.y+46.f,26,theme.text);
+        ui::text(draw,face,readable(face,name),row.x+26.f,row.y+45.f,26,theme.text);
         if(shared_.settings.interface_language==kQuickLanguages[i])
-            ui::text(draw,fonts.semibold,check_mark,row.x+row.w-(is_cjk ? 72.f : 44.f),row.y+46.f,is_cjk ? 20 : 25,tone::accent);
+            ui::text(draw,fonts.semibold,check_mark,row.x+row.w-(is_cjk ? 72.f : 44.f),row.y+45.f,is_cjk ? 20 : 25,tone::accent);
     }
     ui::text(draw,fonts.regular,
              language_first_launch_ ? tr("Croix · Enregistrer") : tr("Croix · Enregistrer     Rond · Annuler"),
-             434,864,21,theme.text_muted);
+             434,888,21,theme.text_muted);
 }
 
 void App::draw_settings(ui::Canvas &canvas) const
@@ -1932,8 +1937,8 @@ void App::draw_settings(ui::Canvas &canvas) const
         const float qr_box_y = qr_card.y + 32.0f;
         if (qr_sz > 0 && !qr_mods.empty())
         {
-            const float cell = std::floor(qr_box_max / (qr_sz + 4));
-            const float size = cell * (qr_sz + 4);
+            const float cell = std::floor(qr_box_max / (qr_sz + 6));
+            const float size = cell * (qr_sz + 6);
             const float offset = std::floor((qr_box_max - size) * 0.5f);
             const float rtl_w = draw.rtl_width();
             const float ql = rtl_w > 0.0f ? (rtl_w - (qr_box_x + offset + size)) : (qr_box_x + offset);
@@ -1942,8 +1947,8 @@ void App::draw_settings(ui::Canvas &canvas) const
             for (int y = 0; y < qr_sz; ++y)
                 for (int x = 0; x < qr_sz; ++x)
                     if (qr_mods[static_cast<std::size_t>(y * qr_sz + x)])
-                        draw.rounded_rect({ql + (x + 2) * cell, qr_box_y + offset + (y + 2) * cell, cell, cell},
-                                          0.0f, Color::rgb(0x06101f));
+                        draw.rounded_rect({ql + (x + 3) * cell, qr_box_y + offset + (y + 3) * cell, cell, cell},
+                                          0.0f, Color::rgb(0x000000));
         }
         else
         {

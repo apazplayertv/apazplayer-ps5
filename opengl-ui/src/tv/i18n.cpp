@@ -87,7 +87,7 @@ const char *tr(const char *english)
     if (!english)
         return "";
     // Cinema screens use their original French labels as stable keys.
-    static const std::map<std::string_view, std::array<const char *, 7>, std::less<>> cinema = {
+    static const std::map<std::string_view, std::array<const char *, 10>, std::less<>> cinema = {
 #include "tv/translations_cinema.inc"
     };
     if (const auto found = cinema.find(english); found != cinema.end())
@@ -100,6 +100,9 @@ const char *tr(const char *english)
                              : index == 9  ? 4
                              : index == 10 ? 5
                              : index == 11 ? 6
+                             : index == 3  ? 7
+                             : index == 4  ? 8
+                             : index == 6  ? 9
                                            : 0];
     }
     if (index == 9)
