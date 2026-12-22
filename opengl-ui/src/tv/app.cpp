@@ -744,8 +744,8 @@ void App::draw_license(ui::Canvas &canvas) const
         sy += 86.0f;
     }
 
-    // Status line (refreshing / error)
-    if (license_.refreshing)
+    // Status line (refreshing / error) — only show refreshing indicator on initial load or while blocked
+    if (license_.refreshing && (!license_.ready || !license_.usable))
         ui::text(list, fonts.semibold, tr("Verification de la licence en cours..."), 220, 836, 21,
                  tone::accent);
     else if (!license_.error.empty())
@@ -1476,9 +1476,15 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
             low_trial_shown_ = true;
             license_open_ = true;
         }
-        if (!language_open_ && (license_open_ || current_page_ == kSources))
+        if (!language_open_)
         {
-            const float interval = license_open_ ? 10.0f : 30.0f;
+            const float interval = !license_.usable
+                                       ? 10.0f
+                                       : (current_page_ == kSources
+                                              ? 30.0f
+                                              : (license_open_
+                                                     ? 60.0f
+                                                     : (license_.status == "offline" ? 120.0f : 1800.0f)));
             license_poll_timer_ += dt;
             if (license_poll_timer_ >= interval)
             {

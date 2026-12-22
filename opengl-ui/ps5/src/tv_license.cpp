@@ -10,13 +10,16 @@
 #include "update_kit/console_curl.h"
 
 #include <curl/curl.h>
+#include <openssl/evp.h>
 #include <openssl/rand.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -27,11 +30,21 @@ namespace
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.28";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.28 PS5";
+constexpr const char *kAppVersion = "1.0.29";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.29 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
-constexpr std::int64_t kOfflineGraceSeconds = 72LL * 3600LL;
+// Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
+constexpr std::int64_t kMinValidClockUnix = 1700000000LL;
+constexpr std::int64_t kClockSkewToleranceSeconds = 300LL;
+
+// Raw 32-byte Ed25519 public key matching LICENSE_ED25519_PUBLIC_KEY_B64 on panel.apazplayer.com.
+constexpr unsigned char kPanelEd25519PubKey[32] = {
+    0x7c, 0x4d, 0x39, 0xfc, 0x3c, 0x4c, 0x8d, 0x58,
+    0xf5, 0xfc, 0xb9, 0x0f, 0x90, 0x71, 0x8a, 0x7e,
+    0x84, 0x27, 0x04, 0x6a, 0xbd, 0xc3, 0xc4, 0x74,
+    0xc8, 0x57, 0x36, 0x45, 0x8d, 0x35, 0xbc, 0x83,
+};
 
 std::mutex g_lock;
 ptv::platform::LicenseState g_state;
@@ -251,11 +264,367 @@ std::size_t curl_write_cb(char *ptr, std::size_t size, std::size_t nmemb, void *
     return total;
 }
 
-bool parse_handshake_into(const std::string &body, ptv::platform::LicenseState *out)
+// ---- Ed25519 license certificate verification ----------------------------------
+
+int b64_val(unsigned char c)
 {
-    const std::string mac = json_get_string(body, "mac_address");
+    if (c >= 'A' && c <= 'Z')
+        return c - 'A';
+    if (c >= 'a' && c <= 'z')
+        return c - 'a' + 26;
+    if (c >= '0' && c <= '9')
+        return c - '0' + 52;
+    if (c == '+')
+        return 62;
+    if (c == '/')
+        return 63;
+    return -1;
+}
+
+bool base64_decode(const std::string &in, std::vector<unsigned char> *out)
+{
+    out->clear();
+    int val = 0;
+    int valb = -8;
+    for (unsigned char c : in)
+    {
+        if (c == '=' || c == '\r' || c == '\n' || c == ' ' || c == '\t')
+            continue;
+        const int d = b64_val(c);
+        if (d < 0)
+            return false;
+        val = (val << 6) + d;
+        valb += 6;
+        if (valb >= 0)
+        {
+            out->push_back(static_cast<unsigned char>((val >> valb) & 0xff));
+            valb -= 8;
+        }
+    }
+    return true;
+}
+
+// Skip JSON whitespace starting at `pos`.
+void skip_ws(const std::string &s, std::size_t &pos)
+{
+    while (pos < s.size() &&
+           (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\r' || s[pos] == '\n'))
+        ++pos;
+}
+
+// Parse a raw JSON string token starting at '"' and return its unescaped text
+// plus its exact raw token slice `[start, pos)`.
+bool parse_json_string_token(const std::string &s, std::size_t &pos,
+                             std::string *raw_out, std::string *decoded_out)
+{
+    if (pos >= s.size() || s[pos] != '"')
+        return false;
+    const std::size_t start = pos;
+    ++pos;
+    std::string decoded;
+    while (pos < s.size())
+    {
+        const char c = s[pos];
+        if (c == '"')
+        {
+            ++pos;
+            if (raw_out)
+                *raw_out = s.substr(start, pos - start);
+            if (decoded_out)
+                *decoded_out = std::move(decoded);
+            return true;
+        }
+        if (c == '\\')
+        {
+            if (pos + 1 >= s.size())
+                return false;
+            ++pos;
+            const char esc = s[pos];
+            if (esc == 'n')
+                decoded.push_back('\n');
+            else if (esc == 'r')
+                decoded.push_back('\r');
+            else if (esc == 't')
+                decoded.push_back('\t');
+            else
+                decoded.push_back(esc);
+            ++pos;
+        }
+        else
+        {
+            decoded.push_back(c);
+            ++pos;
+        }
+    }
+    return false;
+}
+
+// Extract the raw slice of a JSON value starting at `pos` (handles primitives,
+// strings, arrays, and nested objects).
+bool extract_json_value_raw(const std::string &s, std::size_t &pos, std::string *raw_out)
+{
+    skip_ws(s, pos);
+    if (pos >= s.size())
+        return false;
+    const std::size_t start = pos;
+    const char c = s[pos];
+    if (c == '"')
+    {
+        return parse_json_string_token(s, pos, raw_out, nullptr);
+    }
+    if (c == '{' || c == '[')
+    {
+        const char open = c;
+        const char close = (c == '{') ? '}' : ']';
+        int depth = 1;
+        bool in_str = false;
+        ++pos;
+        while (pos < s.size() && depth > 0)
+        {
+            const char ch = s[pos];
+            if (in_str)
+            {
+                if (ch == '\\' && pos + 1 < s.size())
+                    ++pos;
+                else if (ch == '"')
+                    in_str = false;
+            }
+            else
+            {
+                if (ch == '"')
+                    in_str = true;
+                else if (ch == open)
+                    ++depth;
+                else if (ch == close)
+                    --depth;
+            }
+            ++pos;
+        }
+        if (depth != 0)
+            return false;
+        if (raw_out)
+            *raw_out = s.substr(start, pos - start);
+        return true;
+    }
+    // Primitive (number, true, false, null)
+    while (pos < s.size())
+    {
+        const char ch = s[pos];
+        if (ch == ',' || ch == '}' || ch == ']' ||
+            ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n')
+            break;
+        ++pos;
+    }
+    if (pos == start)
+        return false;
+    if (raw_out)
+        *raw_out = s.substr(start, pos - start);
+    return true;
+}
+
+// Parse a top-level JSON object into a map of key -> raw value slice.
+bool parse_json_object(const std::string &obj, std::map<std::string, std::string> *fields)
+{
+    fields->clear();
+    std::size_t pos = 0;
+    skip_ws(obj, pos);
+    if (pos >= obj.size() || obj[pos] != '{')
+        return false;
+    ++pos;
+    skip_ws(obj, pos);
+    if (pos < obj.size() && obj[pos] == '}')
+        return true;
+    while (pos < obj.size())
+    {
+        skip_ws(obj, pos);
+        std::string key;
+        if (!parse_json_string_token(obj, pos, nullptr, &key))
+            return false;
+        skip_ws(obj, pos);
+        if (pos >= obj.size() || obj[pos] != ':')
+            return false;
+        ++pos;
+        std::string val_raw;
+        if (!extract_json_value_raw(obj, pos, &val_raw))
+            return false;
+        (*fields)[key] = std::move(val_raw);
+        skip_ws(obj, pos);
+        if (pos < obj.size() && obj[pos] == ',')
+        {
+            ++pos;
+            continue;
+        }
+        if (pos < obj.size() && obj[pos] == '}')
+            return true;
+        return false;
+    }
+    return false;
+}
+
+// Build canonical JSON matching server's canonicalJson() (sorted keys, no extra spaces).
+bool canonicalize_json_value(const std::string &raw, std::string *out)
+{
+    std::size_t pos = 0;
+    skip_ws(raw, pos);
+    if (pos >= raw.size())
+        return false;
+    if (raw[pos] == '{')
+    {
+        std::map<std::string, std::string> fields;
+        if (!parse_json_object(raw.substr(pos), &fields))
+            return false;
+        out->push_back('{');
+        bool first = true;
+        for (const auto &kv : fields)
+        {
+            if (!first)
+                out->push_back(',');
+            first = false;
+            out->push_back('"');
+            out->append(kv.first);
+            out->append("\":");
+            if (!canonicalize_json_value(kv.second, out))
+                return false;
+        }
+        out->push_back('}');
+        return true;
+    }
+    out->append(raw.substr(pos));
+    return true;
+}
+
+std::string json_raw_find_value(const std::string &json, const char *key)
+{
+    const std::string needle = std::string("\"") + key + "\"";
+    std::size_t from = 0;
+    while (from < json.size())
+    {
+        const std::size_t pos = json.find(needle, from);
+        if (pos == std::string::npos)
+            return {};
+        std::size_t after = pos + needle.size();
+        skip_ws(json, after);
+        if (after >= json.size() || json[after] != ':')
+        {
+            from = pos + needle.size();
+            continue;
+        }
+        ++after;
+        std::string raw;
+        if (extract_json_value_raw(json, after, &raw))
+            return raw;
+        return {};
+    }
+    return {};
+}
+
+// Convert ISO-8601 UTC timestamp "YYYY-MM-DDTHH:MM:SS(.sss)Z" to Unix seconds (0 on failure).
+std::int64_t parse_iso8601_utc(const std::string &iso)
+{
+    if (iso.size() < 19)
+        return 0;
+    int year = 0, month = 0, day = 0, hour = 0, min = 0, sec = 0;
+    if (std::sscanf(iso.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d",
+                    &year, &month, &day, &hour, &min, &sec) != 6)
+        return 0;
+    if (year < 1970 || month < 1 || month > 12 || day < 1 || day > 31)
+        return 0;
+    // Howard Hinnant's days-from-civil algorithm.
+    const std::int64_t y = year - (month <= 2 ? 1 : 0);
+    const std::int64_t era = (y >= 0 ? y : y - 399) / 400;
+    const std::int64_t yoe = y - era * 400;
+    const std::int64_t mp = month + (month > 2 ? -3 : 9);
+    const std::int64_t doy = (153 * mp + 2) / 5 + day - 1;
+    const std::int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    const std::int64_t days = era * 146097 + doe - 719468;
+    return days * 86400LL + hour * 3600LL + min * 60LL + sec;
+}
+
+bool verify_ed25519_signature(const std::string &canonical_payload, const std::string &sig_b64)
+{
+    std::vector<unsigned char> sig;
+    if (!base64_decode(sig_b64, &sig) || sig.size() != 64)
+        return false;
+    EVP_PKEY *pkey = EVP_PKEY_new_raw_public_key(
+        EVP_PKEY_ED25519, nullptr, kPanelEd25519PubKey, sizeof(kPanelEd25519PubKey));
+    if (!pkey)
+        return false;
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    bool verified = false;
+    if (ctx)
+    {
+        if (EVP_DigestVerifyInit(ctx, nullptr, nullptr, nullptr, pkey) == 1)
+        {
+            verified = EVP_DigestVerify(
+                           ctx,
+                           sig.data(), sig.size(),
+                           reinterpret_cast<const unsigned char *>(canonical_payload.data()),
+                           canonical_payload.size()) == 1;
+        }
+        EVP_MD_CTX_free(ctx);
+    }
+    EVP_PKEY_free(pkey);
+    return verified;
+}
+
+struct VerifiedCertInfo
+{
+    bool valid = false;
+    std::string mac_address;
+    std::string status;
+    bool usable = false;
+    int days_remaining = 0;
+    std::int64_t server_time = 0;
+    std::int64_t grace_until = 0;
+};
+
+VerifiedCertInfo verify_certificate_from_response(const std::string &body)
+{
+    VerifiedCertInfo info;
+    const std::string cert_raw = json_raw_find_value(body, "certificate");
+    if (cert_raw.empty())
+        return info;
+    const std::string alg = json_get_string(cert_raw, "alg");
+    if (alg != "Ed25519")
+        return info;
+    const std::string sig_b64 = json_get_string(cert_raw, "signature_b64");
+    const std::string payload_raw = json_raw_find_value(cert_raw, "payload");
+    if (sig_b64.empty() || payload_raw.empty())
+        return info;
+
+    std::string canonical;
+    if (!canonicalize_json_value(payload_raw, &canonical))
+        return info;
+    if (!verify_ed25519_signature(canonical, sig_b64))
+        return info;
+
+    info.valid = true;
+    info.mac_address = json_get_string(payload_raw, "mac_address");
+    info.status = json_get_string(payload_raw, "status");
+    info.usable = json_get_bool(payload_raw, "usable", false);
+    info.days_remaining = json_get_int(payload_raw, "days_remaining", 0);
+    info.server_time = parse_iso8601_utc(json_get_string(payload_raw, "server_time"));
+    info.grace_until = parse_iso8601_utc(json_get_string(payload_raw, "grace_until"));
+    return info;
+}
+
+bool parse_handshake_into(const std::string &body, ptv::platform::LicenseState *out,
+                          bool require_signature, VerifiedCertInfo *cert_out = nullptr)
+{
+    const VerifiedCertInfo cert = verify_certificate_from_response(body);
+    if (cert_out)
+        *cert_out = cert;
+    if (require_signature && !cert.valid)
+        return false;
+
+    const std::string mac = cert.valid ? cert.mac_address : json_get_string(body, "mac_address");
     if (mac.empty())
         return false;
+    // Prevent mixing a valid cert from one device with metadata from another.
+    const std::string top_mac = json_get_string(body, "mac_address");
+    if (cert.valid && !top_mac.empty() && top_mac != cert.mac_address)
+        return false;
+
     out->active = true;
     out->ready = true;
     out->refreshing = false;
@@ -266,11 +635,20 @@ bool parse_handshake_into(const std::string &body, ptv::platform::LicenseState *
     if (out->portal_url.empty())
         out->portal_url = kDefaultPortalUrl;
     out->qr_url = json_get_string(body, "qr_url");
-    out->status = json_get_string(body, "status");
-    if (out->status.empty())
-        out->status = "trial";
-    out->usable = json_get_bool(body, "usable", true);
-    out->days_remaining = json_get_int(body, "days_remaining", 30);
+    if (cert.valid)
+    {
+        out->status = cert.status.empty() ? "trial" : cert.status;
+        out->usable = cert.usable;
+        out->days_remaining = cert.days_remaining;
+    }
+    else
+    {
+        out->status = json_get_string(body, "status");
+        if (out->status.empty())
+            out->status = "trial";
+        out->usable = json_get_bool(body, "usable", true);
+        out->days_remaining = json_get_int(body, "days_remaining", 30);
+    }
     out->error.clear();
 
     const std::string welcomed = read_small_file(tv_data_file("license_welcomed.txt"));
@@ -480,20 +858,21 @@ void *handshake_worker(void *)
 
     ptv::platform::LicenseState next;
     bool ok = false;
-    const std::string cache_ts_path = tv_data_file("license_cache_ts.txt");
     if (http_code >= 200 && http_code < 300)
     {
-        ok = parse_handshake_into(response, &next);
+        VerifiedCertInfo cert;
+        ok = parse_handshake_into(response, &next, /*require_signature=*/true, &cert);
         if (ok)
         {
+            // Store only the server-signed response (license_cache_ts.txt is no longer trusted).
             write_small_file(cache_path, response);
-            write_small_file(cache_ts_path, std::to_string(ptv::platform::unix_time()));
         }
     }
     else if (http_code == 402 || http_code == 403)
     {
-        // Explicit expired / banned response: never fall back to a stale usable cache.
-        ok = parse_handshake_into(response, &next);
+        // Explicit expired / banned response: wipe local cache and never fall back to it.
+        std::remove(cache_path.c_str());
+        parse_handshake_into(response, &next, /*require_signature=*/false);
         next.active = true;
         next.ready = true;
         next.refreshing = false;
@@ -506,17 +885,37 @@ void *handshake_worker(void *)
     }
     if (!ok && !cached.empty())
     {
-        ok = parse_handshake_into(cached, &next);
+        VerifiedCertInfo cached_cert;
+        ok = parse_handshake_into(cached, &next, /*require_signature=*/true, &cached_cert);
         if (ok)
         {
-            const std::string ts_str = read_small_file(cache_ts_path);
-            const std::int64_t cached_at = ts_str.empty() ? 0 : std::atoll(ts_str.c_str());
-            const std::int64_t now_ts = ptv::platform::unix_time();
-            if (cached_at > 0 && now_ts > cached_at && (now_ts - cached_at) > kOfflineGraceSeconds)
+            const std::int64_t now_ts = static_cast<std::int64_t>(ptv::platform::unix_time());
+            if (now_ts >= kMinValidClockUnix)
             {
-                next.usable = false;
-                next.error = "Serveur d'activation temporairement injoignable.";
+                if (cached_cert.server_time > 0 &&
+                    now_ts < (cached_cert.server_time - kClockSkewToleranceSeconds))
+                {
+                    next.usable = false;
+                    next.error = "Horloge systeme invalide. Connexion requise pour verifier la licence.";
+                }
+                else if (cached_cert.grace_until > 0 && now_ts > cached_cert.grace_until)
+                {
+                    next.usable = false;
+                    next.error = "Delai hors-ligne depasse. Reconnectez la PS5 a Internet.";
+                }
             }
+        }
+        else
+        {
+            // Cache file exists on disk but signature failed -> tampered locally.
+            next.active = true;
+            next.ready = true;
+            next.refreshing = false;
+            next.usable = false;
+            next.status = "tampered";
+            next.portal_url = kDefaultPortalUrl;
+            next.error = "Fichier de licence modifie ou corrompu. Connexion requise.";
+            ok = true;
         }
     }
     if (!ok)
