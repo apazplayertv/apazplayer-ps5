@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.28`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.29`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.28` (`contentVersion: 01.000.028`) |
+| Version actuelle | `1.0.29` (`contentVersion: 01.000.029`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -29,7 +29,7 @@
 - **Décodage matériel PS5 natif** : H.264, HEVC (H.265) et VP9 jusqu'en 4K.
 - **1 an d'accès complet offert sur PS5 & QR Code 1-scan** : adresse MAC, Device Key et QR Code scannable affichés directement sur la TV pour envoyer vos playlists M3U/Xtream depuis votre téléphone via [panel.apazplayer.com](https://panel.apazplayer.com) (sans taper à la manette).
 - **Sources M3U / M3U8 & Xtream Codes** : TV en direct 2 panneaux avec déduplication, Films & Séries (grille 2 panneaux avec barre de catégories épinglables/masquables), guide EPG, rattrapage (catch-up), contrôle parental +18 et Multiview.
-- **8 langues intégrées** : Français, English, Español, Português, العربية (RTL complet), 日本語, 中文 et Русский.
+- **11 langues intégrées** : Français, English, Español, Português, Deutsch, Italiano, Nederlands, العربية (RTL complet), 日本語, 中文 et Русский.
 - **Contrôle complet pendant la lecture** : pistes audio, sous-titres, format d'image, pause du direct, minuterie de veille et statistiques de flux.
 
 ---
