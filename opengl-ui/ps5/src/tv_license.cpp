@@ -32,8 +32,8 @@ constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/device/heartbeat";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.36";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.36 PS5";
+constexpr const char *kAppVersion = "1.0.37";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.37 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -675,6 +675,7 @@ bool parse_handshake_into(const std::string &body, ptv::platform::LicenseState *
     if (out->portal_url.empty())
         out->portal_url = kDefaultPortalUrl;
     out->qr_url = json_get_string(body, "qr_url");
+    out->offer_claimed = json_get_bool(body, "offer_claimed", false);
     if (cert.valid)
     {
         out->status = cert.status.empty() ? "trial" : cert.status;

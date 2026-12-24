@@ -109,6 +109,7 @@ struct LicenseState
     bool ready = false;
     bool refreshing = false;
     bool usable = true;
+    bool offer_claimed = false;
     bool welcome_pending = false;
     int days_remaining = 30;
     std::string status; // "trial", "active_1y", "active_lifetime", "expired", "banned"

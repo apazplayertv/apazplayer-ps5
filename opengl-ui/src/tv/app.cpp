@@ -628,7 +628,8 @@ void App::draw_license(ui::Canvas &canvas) const
     draw_glass(canvas, theme, {160, 120, 1600, 840}, 28);
 
     const bool blocking = license_.ready && !license_.usable;
-    const bool long_offer = license_.status == "trial" && license_.days_remaining > 30;
+    const bool long_offer =
+        license_.status == "trial" && (license_.offer_claimed || license_.days_remaining > 30);
     const std::string heading =
         blocking
             ? tr("Prolongez votre essai depuis votre telephone")
@@ -1478,20 +1479,33 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
     {
         sync_license_qr();
         static bool launch_qr_shown = false;
-        const bool needs_activation = license_.ready && (!license_.usable || license_.status == "trial");
-        if (needs_activation && !launch_qr_shown)
+        static bool trial_reminder_shown = false;
+        if (license_.ready && !license_.usable)
         {
-            launch_qr_shown = true;
-            license_open_ = true;
-        }
-        else if (license_.ready && !license_.usable)
-        {
+            // Trial expired, banned, or tampered: always block with the QR activation modal.
             license_open_ = true;
             launch_qr_shown = true;
         }
-        else if (license_.ready && license_.usable && license_.status != "trial")
+        else if (license_.ready && !launch_qr_shown)
         {
-            // Once the 1-Year free offer (or Lifetime) is active, stop interrupting startup with the QR modal.
+            // Avoid interrupting startup once a source is configured, a 1-year/lifetime license
+            // is active, or a 1-month+ offer has already been acknowledged.
+            const bool has_source = model.is_set_up(model.active_source());
+            const bool long_offer =
+                license_.status == "trial" && (license_.offer_claimed || license_.days_remaining > 30);
+            const bool should_prompt =
+                license_.status == "trial" && !has_source && (license_.welcome_pending || !long_offer);
+            if (should_prompt)
+                license_open_ = true;
+            else if (license_.status == "trial" && has_source && !trial_reminder_shown &&
+                     license_.days_remaining >= 0 && license_.days_remaining <= 3)
+            {
+                trial_reminder_shown = true;
+                const std::string detail =
+                    std::to_string(license_.days_remaining) + " " +
+                    tr("j restants · Paramètres pour activer");
+                announcements_.push(ui::StatusKind::info, tr("Essai bientôt terminé"), detail, 7.0f);
+            }
             launch_qr_shown = true;
         }
         if (!language_open_)
@@ -2035,7 +2049,7 @@ void App::draw_settings(ui::Canvas &canvas) const
                 : (license_.status == "active_1y"
                        ? tr("Actif 1 An")
                        : (license_.status == "trial"
-                              ? (std::string(license_.days_remaining > 30 ? tr("Offert") : tr("Essai")) + " " +
+                              ? (std::string((license_.offer_claimed || license_.days_remaining > 30) ? tr("Offert") : tr("Essai")) + " " +
                                  std::to_string(std::max(0, license_.days_remaining)) + tr("j"))
                               : tr("Expiré")));
         draw.bordered_rect({qinfo_x, qr_card.y + 209.0f, 190, 36}, 18, tone::accent.with_alpha(0.14f), 1.2f,
@@ -2097,7 +2111,7 @@ void App::draw_settings(ui::Canvas &canvas) const
         {
             if(license_.status=="active_lifetime")lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Actif À vie");
             else if(license_.status=="active_1y")lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Actif 1 An");
-            else if(license_.status=="trial")lic_label=std::string(tr("Activation & Licence"))+" · "+(license_.days_remaining>30?tr("Offert"):tr("Essai"))+" "+std::to_string(std::max(0,license_.days_remaining))+tr("j");
+            else if(license_.status=="trial")lic_label=std::string(tr("Activation & Licence"))+" · "+((license_.offer_claimed||license_.days_remaining>30)?tr("Offert"):tr("Essai"))+" "+std::to_string(std::max(0,license_.days_remaining))+tr("j");
             else lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Expiré");
         }
         draw.bordered_rect(lic_btn,13.0f,settings_focus_==6?tone::accent:tone::accent.with_alpha(0.14f),1.5f,tone::accent.with_alpha(0.6f));
