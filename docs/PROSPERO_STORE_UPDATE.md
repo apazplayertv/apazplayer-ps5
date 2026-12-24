@@ -40,7 +40,7 @@ gh release create v<NEW> "C:\Users\jorda\Desktop\STZ Player\ApazPlayer-PS5-<NEW>
   --latest
 ```
 
-> **Note :** Rester discret et orienté utilisateur dans les notes (pas de détails internes, serveurs, sécurité ou API). Toujours mentionner les firmwares PS5 supportés (ex. `14.00, 14.10, and 14.23`).
+> **Note :** Rester discret et orienté utilisateur dans les notes (pas de détails internes, serveurs, sécurité ou API). Toujours mentionner les firmwares PS5 supportés (ex. `FW 4.xx–14.42`).
 
 ## 4. Mettre à jour le site (`apazplayer.com`)
 
@@ -78,7 +78,7 @@ $obj = [ordered]@{
   name         = "ApazPlayer"
   kind         = "app"
   category     = "video"
-  description  = "Fast native 4K 60fps IPTV player (M3U/Xtream) for PS5 up to FW 14.00/14.10/14.23 $([char]0x2014) 11 languages, EPG, VOD & 1-scan QR setup."
+  description  = "Fast native 4K 60fps IPTV player (M3U/Xtream) for PS5 (FW 4.xx–14.42) $([char]0x2014) 11 languages, EPG, VOD & 1-scan QR setup."
   license      = "GPL-3.0"
   author       = "ApazPlayer"
   version      = $ver

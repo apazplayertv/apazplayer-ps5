@@ -1835,7 +1835,7 @@ void App::draw_status(ui::Canvas &canvas) const
     ui::text(canvas.list,canvas.fonts.mono,programme_time(platform::unix_time()),1615,kHeaderY+7,19,shared_.theme.text_muted,gfx::Align::right);
 
     // Compact 3-bar network quality indicator between clock (1615) and QR shortcut (1656).
-    const gfx::Color off_bar = shared_.theme.text_muted.with_alpha(0.24f);
+    gfx::Color off_bar = shared_.theme.text_muted.with_alpha(0.24f);
     gfx::Color lit_bar = shared_.theme.text_muted.with_alpha(0.38f);
     int bars = 0;
     switch (network_.quality)
@@ -1853,12 +1853,12 @@ void App::draw_status(ui::Canvas &canvas) const
         bars = 1;
         break;
     case platform::NetworkQuality::offline:
-        lit_bar = Color::rgb(0xef4444, 0.45f);
+        off_bar = Color::rgb(0xef4444, 0.35f);
         bars = 0;
         break;
     case platform::NetworkQuality::unknown:
-        lit_bar = shared_.theme.text_muted.with_alpha(0.35f);
-        bars = 3;
+        off_bar = shared_.theme.text_muted.with_alpha(0.22f);
+        bars = 0;
         break;
     }
     const float bar_base_y = kHeaderY + 7.0f;
