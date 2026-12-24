@@ -134,4 +134,20 @@ bool license_take_playlists(std::vector<RemotePlaylist> *out);
 void license_refresh();
 void license_dismiss_welcome();
 
+// ---- Lightweight connection quality indicator ----
+enum class NetworkQuality : std::uint8_t
+{
+    unknown,
+    good,
+    medium,
+    weak,
+    offline,
+};
+struct NetworkState
+{
+    NetworkQuality quality = NetworkQuality::unknown;
+    int latency_ms = -1;
+};
+NetworkState network_quality_poll();
+
 } // namespace ptv::platform

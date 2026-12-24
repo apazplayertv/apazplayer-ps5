@@ -46,6 +46,7 @@ class SourcesScreen
     ui::ListView user_agents_;
     std::int64_t http_source_ = 0, timing_source_ = 0;
     unsigned seen_revision_ = 0;
+    bool last_allow_local_ = true;
     std::vector<std::int64_t> ids_;
     std::vector<std::string> usb_files_;
 };

@@ -555,6 +555,11 @@ bool license_take_playlists(std::vector<RemotePlaylist> *)
 void license_refresh() {}
 void license_dismiss_welcome() {}
 
+NetworkState network_quality_poll()
+{
+    return {};
+}
+
 } // namespace ptv::platform
 
 #include "tv/recording.hpp"

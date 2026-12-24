@@ -30,6 +30,11 @@ struct Shared
     ImageCache images;
     LivePreview preview;
     float clock = 0.0f; // free-running seconds, for idle motion
+    bool license_ready = false;
+    bool license_is_paid = false;
+    std::string member_code;
+    std::vector<bool> member_qr;
+    int member_qr_size = 0;
 };
 
 } // namespace ptv

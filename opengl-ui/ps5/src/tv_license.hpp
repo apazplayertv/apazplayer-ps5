@@ -7,5 +7,6 @@ namespace tv
 {
 
 void start_license_check();
+void set_live_state(const char *state, const char *source_type = nullptr);
 
 } // namespace tv

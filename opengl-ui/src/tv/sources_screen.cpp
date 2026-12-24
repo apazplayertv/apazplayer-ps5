@@ -10,6 +10,7 @@
 #include "tv/platform.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 
 namespace ptv
@@ -95,6 +96,9 @@ void SourcesScreen::sync()
         rows.push_back(std::move(row));
         ids_.push_back(source.id);
     }
+    const bool allow_local = !shared_.license_ready || shared_.license_is_paid;
+    last_allow_local_ = allow_local;
+
     if (model.has_catalog())
     {
         ui::ListItem check;
@@ -103,45 +107,60 @@ void SourcesScreen::sync()
         rows.push_back(std::move(check));
         ids_.push_back(-7);
     }
-    ui::ListItem playlist;
-    playlist.title = tr("Add another playlist");
-    playlist.subtitle = tr("M3U or M3U8 address");
-    rows.push_back(std::move(playlist));
-    ids_.push_back(-1);
-    ui::ListItem account;
-    account.title = tr("Add another Xtream account");
-    account.subtitle = tr("Server, user name and password");
-    rows.push_back(std::move(account));
-    ids_.push_back(-2);
-    ui::ListItem portal;
-    portal.title = tr("Add another MAC-code portal");
-    portal.subtitle = tr("Stalker / Ministra address and MAC code");
-    rows.push_back(std::move(portal));
-    ids_.push_back(-3);
-    ui::ListItem tuner;
-    tuner.title = tr("Add an HDHomeRun tuner");
-    tuner.subtitle = tr("Tuner address on your home network");
-    rows.push_back(std::move(tuner));
-    ids_.push_back(-4);
-    ui::ListItem server;
-    server.title = tr("Add a Tvheadend server");
-    server.subtitle = tr("HTTP address and optional account");
-    rows.push_back(std::move(server));
-    ids_.push_back(-5);
-    ui::ListItem usb;
-    usb.title = tr("Find playlists on USB");
-    usb.subtitle = tr("Top-level .m3u and .m3u8 files on connected drives");
-    rows.push_back(std::move(usb));
-    ids_.push_back(-6);
-    if (!model.checking_source())
-        usb_files_ = usb_playlists(model.usb_root());
-    for (std::size_t i = 0; i < usb_files_.size(); ++i)
+
     {
-        ui::ListItem row;
-        row.title = tr("Import ") + usb_files_[i].substr(10);
-        row.subtitle = usb_files_[i];
-        rows.push_back(std::move(row));
-        ids_.push_back(-100 - static_cast<std::int64_t>(i));
+        ui::ListItem sync_cloud;
+        sync_cloud.title = tr("Actualiser mes playlists (Espace Membre)");
+        sync_cloud.subtitle = allow_local
+                                  ? tr("Synchroniser vos playlists depuis votre Espace Membre")
+                                  : tr("Scannez le QR Code a droite puis appuyez ici");
+        sync_cloud.badge = tr("Cloud");
+        rows.push_back(std::move(sync_cloud));
+        ids_.push_back(-8);
+    }
+
+    if (allow_local)
+    {
+        ui::ListItem playlist;
+        playlist.title = tr("Add another playlist");
+        playlist.subtitle = tr("M3U or M3U8 address");
+        rows.push_back(std::move(playlist));
+        ids_.push_back(-1);
+        ui::ListItem account;
+        account.title = tr("Add another Xtream account");
+        account.subtitle = tr("Server, user name and password");
+        rows.push_back(std::move(account));
+        ids_.push_back(-2);
+        ui::ListItem portal;
+        portal.title = tr("Add another MAC-code portal");
+        portal.subtitle = tr("Stalker / Ministra address and MAC code");
+        rows.push_back(std::move(portal));
+        ids_.push_back(-3);
+        ui::ListItem tuner;
+        tuner.title = tr("Add an HDHomeRun tuner");
+        tuner.subtitle = tr("Tuner address on your home network");
+        rows.push_back(std::move(tuner));
+        ids_.push_back(-4);
+        ui::ListItem server;
+        server.title = tr("Add a Tvheadend server");
+        server.subtitle = tr("HTTP address and optional account");
+        rows.push_back(std::move(server));
+        ids_.push_back(-5);
+        ui::ListItem usb;
+        usb.title = tr("Find playlists on USB");
+        usb.subtitle = tr("Top-level .m3u and .m3u8 files on connected drives");
+        rows.push_back(std::move(usb));
+        ids_.push_back(-6);
+        if (!model.checking_source())
+            usb_files_ = usb_playlists(model.usb_root());
+        for (std::size_t i = 0; i < usb_files_.size(); ++i)
+        {
+            ui::ListItem row;
+            row.title = tr("Import ") + usb_files_[i].substr(10);
+            row.subtitle = usb_files_[i];
+            rows.push_back(std::move(row));
+            ids_.push_back(-100 - static_cast<std::int64_t>(i));
+        }
     }
     list_.set_items(std::move(rows));
     list_.set_focus(std::clamp(focus, 0, static_cast<int>(ids_.size()) - 1), true);
@@ -290,7 +309,13 @@ void SourcesScreen::handle(const InputFrame &input, ui::Feedback &feedback)
     }
     if (list_.handle(input, feedback) == ui::Event::activated)
     {
-        if (id == -7)
+        if (id == -8)
+        {
+            platform::license_refresh();
+            model.announce(Level::ready, tr("Synchronisation en cours..."),
+                           tr("Recuperation de vos playlists depuis votre Espace Membre."), 3);
+        }
+        else if (id == -7)
         {
             shared_.preview.clear();
             model.toggle_source_check();
@@ -319,7 +344,8 @@ void SourcesScreen::handle(const InputFrame &input, ui::Feedback &feedback)
 
 void SourcesScreen::update(float dt)
 {
-    if (seen_revision_ != shared_.model.revision())
+    const bool allow_local = !shared_.license_ready || shared_.license_is_paid;
+    if (seen_revision_ != shared_.model.revision() || last_allow_local_ != allow_local)
         sync();
     shared_.model.view.focused_source = list_.focus();
     list_.style.reduced_motion = shared_.settings.reduced_motion;
@@ -358,6 +384,23 @@ void SourcesScreen::draw(ui::Canvas &canvas) const
     ui::text(draw, fonts.semibold, tr("WHERE THE CHANNELS COME FROM"), kMargin, 162, 18,
              tone::accent, gfx::Align::left, 4);
     ui::text(draw, fonts.display, tr("Sources"), kMargin - 3, 224, 60, theme.text);
+
+    // Top-right mode pill (Trial vs Paid Unlimited)
+    const bool allow_local = !shared_.license_ready || shared_.license_is_paid;
+    const std::string mode_pill =
+        shared_.license_ready
+            ? (shared_.license_is_paid ? tr("LICENCE ACTIVE · PLAYLISTS ILLIMITEES")
+                                       : tr("ESSAI GRATUIT · 1 PLAYLIST · +7J OFFERTS"))
+            : tr("ESPACE MEMBRE · SOURCES");
+    const Color pill_accent =
+        (shared_.license_ready && !shared_.license_is_paid) ? Color::rgb(0xfcd34d) : tone::accent;
+    const float pill_w = std::clamp(fonts.semibold.measure(mode_pill, 16.0f) + 40.0f, 240.0f, 520.0f);
+    const Rect pill_rect{kWidth - kMargin - pill_w, 178.0f, pill_w, 38.0f};
+    draw.bordered_rect(pill_rect, 19.0f, pill_accent.with_alpha(0.12f), 1.3f,
+                       pill_accent.with_alpha(0.55f));
+    ui::text(draw, fonts.semibold, mode_pill, pill_rect.cx(), pill_rect.y + 25.0f, 16.0f,
+             pill_accent, gfx::Align::center);
+
     list_.draw(canvas);
     const auto focused = list_.row_rect(list_.focus());
     draw.push_clip(kList);
@@ -367,11 +410,53 @@ void SourcesScreen::draw(ui::Canvas &canvas) const
     const float left = kPanel.x + 36, width = kPanel.w - 72;
     const auto id = focused_id();
     const auto *source = model.saved_source(id);
-    const std::string title = id == -7            ? tr("Check active source")
+    const std::string title = id == -8            ? tr("Ajouter depuis votre telephone")
+                              : id == -7          ? tr("Check active source")
                               : source != nullptr ? source_title(*source)
                                                   : tr("Add a source");
-    ui::text(draw, fonts.display, fonts.display.font->fit(title, 36, width), left, 315, 36,
+    ui::text(draw, fonts.display, fonts.display.font->fit(title, 34, width), left, 308, 34,
              theme.text);
+    if (id == -8)
+    {
+        const Rect qr_frame{kPanel.x + (kPanel.w - 266.0f) * 0.5f, 332.0f, 266.0f, 266.0f};
+        draw.bordered_rect(qr_frame, 20.0f, tone::accent.with_alpha(0.08f), 1.6f,
+                           tone::accent.with_alpha(0.65f));
+        if (shared_.member_qr_size > 0 && !shared_.member_qr.empty())
+        {
+            const float max_px = 238.0f;
+            const int qsize = shared_.member_qr_size;
+            const float cell = std::floor(max_px / (qsize + 6));
+            const float size = cell * (qsize + 6);
+            const float qr_x = qr_frame.x + (qr_frame.w - size) * 0.5f;
+            const float qr_y = qr_frame.y + (qr_frame.h - size) * 0.5f;
+            const float rtl_w = draw.rtl_width();
+            const float qr_left = rtl_w > 0.0f ? (rtl_w - (qr_x + size)) : qr_x;
+            gfx::ScopedRtl ltr(draw, 0.0f);
+            draw.rounded_rect({qr_left, qr_y, size, size}, 14, Color::rgb(0xffffff));
+            for (int y = 0; y < qsize; ++y)
+                for (int x = 0; x < qsize; ++x)
+                    if (shared_.member_qr[static_cast<std::size_t>(y * qsize + x)])
+                        draw.rounded_rect({qr_left + (x + 3) * cell, qr_y + (y + 3) * cell, cell, cell},
+                                          0, Color::rgb(0x000000));
+        }
+        const Rect code_box{left, 616.0f, width, 54.0f};
+        draw.bordered_rect(code_box, 14.0f, tone::accent.with_alpha(0.08f), 1.2f,
+                           tone::accent.with_alpha(0.45f));
+        const std::string code_line = !shared_.member_code.empty()
+                                          ? (std::string(tr("CODE : ")) + shared_.member_code +
+                                             "  ·  panel.apazplayer.com")
+                                          : std::string("panel.apazplayer.com");
+        ui::text(draw, fonts.mono, fonts.mono.font->fit(code_line, 20, width - 28.0f),
+                 code_box.cx(), code_box.y + 34.0f, 20, tone::accent, gfx::Align::center);
+
+        ui::paragraph(
+            draw, fonts.regular,
+            allow_local
+                ? tr("1. Scannez et ajoutez autant de playlists que vous voulez.\n2. Appuyez sur Croix (Actualiser) pour les afficher ici.")
+                : tr("1. Scannez ce QR code avec votre telephone pour coller votre lien M3U ou Xtream.\n2. Appuyez sur Croix (Actualiser) pour charger vos chaines."),
+            left, 696, 21, width, 30, theme.text_muted, 5);
+        return;
+    }
     if (id == -7)
     {
         ui::paragraph(
@@ -449,19 +534,22 @@ void SourcesScreen::draw(ui::Canvas &canvas) const
     if (id == model.selected_source_id())
     {
         const auto &counts = model.counts();
-        float y = 724;
-        const auto count = [&](const std::string &text)
+        const float stat_w = (width - 24.0f) / 3.0f;
+        const float stat_y = 714.0f;
+        const auto draw_stat = [&](int idx, const std::string &val, const char *lbl)
         {
-            ui::text(draw, fonts.semibold, text, left, y, 26, theme.text);
-            y += 32;
+            const Rect box{left + idx * (stat_w + 12.0f), stat_y, stat_w, 78.0f};
+            draw.bordered_rect(box, 14.0f, tone::night.with_alpha(0.55f), 1.0f, theme.outline);
+            ui::text(draw, fonts.semibold, val, box.cx(), box.y + 38.0f, 24.0f, tone::accent,
+                     gfx::Align::center);
+            ui::text(draw, fonts.regular, tr(lbl), box.cx(), box.y + 64.0f, 16.0f, theme.text_muted,
+                     gfx::Align::center);
         };
-        count(group_digits(counts.channels) + tr(" channels"));
-        if (counts.movies)
-            count(group_digits(*counts.movies) + tr(" movies"));
-        if (counts.shows)
-            count(group_digits(*counts.shows) + tr(" TV shows"));
-        ui::paragraph(draw, fonts.regular, model.source_detail(), left, y + 10, 22, width, 31,
-                      theme.text_muted, 2);
+        draw_stat(0, group_digits(counts.channels), "Chaines");
+        draw_stat(1, counts.movies ? group_digits(*counts.movies) : "—", "Films");
+        draw_stat(2, counts.shows ? group_digits(*counts.shows) : "—", "Series");
+        ui::paragraph(draw, fonts.regular, model.source_detail(), left, stat_y + 98.0f, 20, width,
+                      28, theme.text_muted, 2);
     }
     else
     {
@@ -498,7 +586,8 @@ int SourcesScreen::hints(ui::Hint *out, int capacity) const
         return count;
     }
     add({ui::Button::cross,
-         focused_id() == -7
+         focused_id() == -8 ? tr("Actualiser")
+         : focused_id() == -7
              ? tr(shared_.model.checking_source() ? "Cancel source check" : "Check active source")
          : focused_id() < 0                                      ? tr("Add")
          : needs_setup(shared_.model.saved_source(focused_id())) ? tr("Set up")

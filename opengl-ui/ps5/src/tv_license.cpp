@@ -12,6 +12,7 @@
 #include <curl/curl.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -28,10 +29,11 @@ namespace
 {
 
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
+constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/device/heartbeat";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.29";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.29 PS5";
+constexpr const char *kAppVersion = "1.0.34";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.34 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -48,11 +50,49 @@ constexpr unsigned char kPanelEd25519PubKey[32] = {
 
 std::mutex g_lock;
 ptv::platform::LicenseState g_state;
+ptv::platform::NetworkState g_network_state;
 std::vector<ptv::platform::RemotePlaylist> g_pending_playlists;
+
+void record_network_sample(CURL *easy, CURLcode rc, long http_code)
+{
+    double connect_s = 0.0;
+    double total_s = 0.0;
+    if (rc == CURLE_OK && easy)
+    {
+        curl_easy_getinfo(easy, CURLINFO_CONNECT_TIME, &connect_s);
+        curl_easy_getinfo(easy, CURLINFO_TOTAL_TIME, &total_s);
+    }
+    ptv::platform::NetworkState net;
+    if (rc == CURLE_OK && http_code > 0)
+    {
+        const bool has_connect = connect_s > 0.0;
+        const double sample_s = has_connect ? connect_s : total_s;
+        const int ms = static_cast<int>(sample_s * 1000.0 + 0.5);
+        net.latency_ms = ms;
+        if (has_connect)
+            net.quality = (ms <= 150) ? ptv::platform::NetworkQuality::good
+                        : (ms <= 450) ? ptv::platform::NetworkQuality::medium
+                                      : ptv::platform::NetworkQuality::weak;
+        else
+            net.quality = (ms <= 600)  ? ptv::platform::NetworkQuality::good
+                        : (ms <= 1500) ? ptv::platform::NetworkQuality::medium
+                                       : ptv::platform::NetworkQuality::weak;
+    }
+    else
+    {
+        net.quality = ptv::platform::NetworkQuality::offline;
+    }
+    const std::lock_guard<std::mutex> guard(g_lock);
+    g_network_state = net;
+}
 bool g_playlists_ready = false;
 bool g_started = false;
 bool g_worker_busy = false;
+bool g_heartbeat_started = false;
 std::string g_next_reason = "startup";
+std::string g_device_token;
+std::string g_live_state = "browsing";
+std::string g_active_source_type;
 
 std::string read_small_file(const std::string &path)
 {
@@ -768,6 +808,7 @@ std::vector<ptv::platform::RemotePlaylist> fetch_remote_playlists(const std::str
         const CURLcode rc = curl_easy_perform(easy);
         if (rc == CURLE_OK)
             curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &http_code);
+        record_network_sample(easy, rc, http_code);
         curl_slist_free_all(headers);
         curl_easy_cleanup(easy);
     }
@@ -852,6 +893,7 @@ void *handshake_worker(void *)
         const CURLcode rc = curl_easy_perform(easy);
         if (rc == CURLE_OK)
             curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &http_code);
+        record_network_sample(easy, rc, http_code);
         curl_slist_free_all(headers);
         curl_easy_cleanup(easy);
     }
@@ -931,13 +973,16 @@ void *handshake_worker(void *)
 
     std::vector<ptv::platform::RemotePlaylist> remote_playlists;
     bool playlists_fetch_ok = false;
+    std::string fresh_token;
     if (http_code >= 200 && http_code < 300 && ok && next.usable)
     {
-        const std::string token = json_get_string(response, "device_token");
-        remote_playlists = fetch_remote_playlists(token, &playlists_fetch_ok);
+        fresh_token = json_get_string(response, "device_token");
+        remote_playlists = fetch_remote_playlists(fresh_token, &playlists_fetch_ok);
     }
 
     const std::lock_guard<std::mutex> guard(g_lock);
+    if (!fresh_token.empty())
+        g_device_token = std::move(fresh_token);
     const bool already_dismissed = g_state.ready && !g_state.welcome_pending;
     if (already_dismissed)
         next.welcome_pending = false;
@@ -949,6 +994,77 @@ void *handshake_worker(void *)
     }
     g_worker_busy = false;
     return nullptr;
+}
+
+void *heartbeat_worker(void *)
+{
+    // Wait briefly so the initial startup handshake obtains a device_token.
+    sleep(8);
+    for (;;)
+    {
+        std::string token;
+        std::string state;
+        std::string source_type;
+        {
+            const std::lock_guard<std::mutex> guard(g_lock);
+            token = g_device_token;
+            state = g_live_state.empty() ? "browsing" : g_live_state;
+            source_type = g_active_source_type;
+        }
+        if (token.empty())
+        {
+            const std::string cached = read_small_file(tv_data_file("license_cache.json"));
+            if (!cached.empty())
+                token = json_get_string(cached, "device_token");
+        }
+        if (!token.empty())
+        {
+            std::string body = std::string("{\"state\":\"") + state +
+                               "\",\"platform\":\"ps5\",\"app_version\":\"" + kAppVersion + "\"";
+            if (!source_type.empty())
+                body += ",\"source_type\":\"" + source_type + "\"";
+            body += "}";
+
+            CURL *easy = curl_easy_init();
+            if (easy)
+            {
+                console_curl_setup(easy);
+                struct curl_slist *headers = nullptr;
+                const std::string auth = std::string("Authorization: Bearer ") + token;
+                headers = curl_slist_append(headers, "Content-Type: application/json");
+                headers = curl_slist_append(headers, "Accept: application/json");
+                headers = curl_slist_append(headers, auth.c_str());
+                std::string discard;
+                curl_easy_setopt(easy, CURLOPT_URL, kPanelHeartbeatUrl);
+                curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
+                curl_easy_setopt(easy, CURLOPT_POST, 1L);
+                curl_easy_setopt(easy, CURLOPT_POSTFIELDS, body.c_str());
+                curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+                curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
+                curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
+                curl_easy_setopt(easy, CURLOPT_TIMEOUT, 10L);
+                curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 8L);
+                curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
+                curl_easy_setopt(easy, CURLOPT_WRITEDATA, &discard);
+                const CURLcode rc = curl_easy_perform(easy);
+                long hb_code = 0;
+                if (rc == CURLE_OK)
+                    curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &hb_code);
+                record_network_sample(easy, rc, hb_code);
+                curl_slist_free_all(headers);
+                curl_easy_cleanup(easy);
+            }
+        }
+        sleep(60);
+    }
+    return nullptr;
+}
+
+void spawn_heartbeat_worker()
+{
+    void *t = ptv::platform::thread_start(heartbeat_worker, nullptr, kStackBytes, "apaz_heartbeat");
+    if (t)
+        ptv::platform::thread_detach(t);
 }
 
 void spawn_worker()
@@ -970,6 +1086,7 @@ namespace tv
 
 void start_license_check()
 {
+    bool start_hb = false;
     {
         const std::lock_guard<std::mutex> guard(g_lock);
         if (g_started)
@@ -979,8 +1096,35 @@ void start_license_check()
         g_next_reason = "startup";
         g_state.active = true;
         g_state.refreshing = true;
+        if (!g_heartbeat_started)
+        {
+            g_heartbeat_started = true;
+            start_hb = true;
+        }
     }
     spawn_worker();
+    if (start_hb)
+        spawn_heartbeat_worker();
+}
+
+void set_live_state(const char *state, const char *source_type)
+{
+    const std::lock_guard<std::mutex> guard(g_lock);
+    if (state && state[0] != '\0')
+        g_live_state = state;
+    else
+        g_live_state = "browsing";
+    if (source_type &&
+        (std::strcmp(source_type, "xtream") == 0 ||
+         std::strcmp(source_type, "m3u") == 0 ||
+         std::strcmp(source_type, "portal") == 0))
+    {
+        g_active_source_type = source_type;
+    }
+    else
+    {
+        g_active_source_type.clear();
+    }
 }
 
 } // namespace tv
@@ -1033,6 +1177,12 @@ void license_dismiss_welcome()
     }
     if (!mac.empty())
         write_small_file(tv_data_file("license_welcomed.txt"), mac);
+}
+
+NetworkState network_quality_poll()
+{
+    const std::lock_guard<std::mutex> guard(g_lock);
+    return g_network_state;
 }
 
 } // namespace ptv::platform

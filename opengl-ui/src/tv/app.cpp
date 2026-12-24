@@ -572,14 +572,11 @@ void App::sync_license_qr()
         }
     }
 
-    // 2. Member Area / Support QR code (1-scan direct login with Member Code + MAC + lang)
+    // 2. Member Area / Free 1-Year activation QR code (short /v/<code> URL for fast couch scanning)
     std::string member_target;
     if (!license_.member_code.empty())
     {
-        member_target = "https://panel.apazplayer.com/vip?code=" + license_.member_code;
-        if (!license_.mac_address.empty())
-            member_target += "&mac=" + license_.mac_address;
-        member_target += "&lang=" + lang_str;
+        member_target = "https://panel.apazplayer.com/v/" + license_.member_code + "?l=" + lang_str;
     }
     else
     {
@@ -605,6 +602,21 @@ void App::sync_license_qr()
                         qrcodegen_getModule(qr, x, y);
         }
     }
+
+    shared_.license_ready = license_.ready;
+    shared_.license_is_paid =
+        (license_.status == "active_1y" || license_.status == "active_lifetime");
+    shared_.member_code = license_.member_code;
+    if (member_qr_size_ > 0 && !member_qr_.empty())
+    {
+        shared_.member_qr = member_qr_;
+        shared_.member_qr_size = member_qr_size_;
+    }
+    else
+    {
+        shared_.member_qr = license_qr_;
+        shared_.member_qr_size = license_qr_size_;
+    }
 }
 
 void App::draw_license(ui::Canvas &canvas) const
@@ -619,30 +631,28 @@ void App::draw_license(ui::Canvas &canvas) const
     const bool long_offer = license_.status == "trial" && license_.days_remaining > 30;
     const std::string heading =
         blocking
-            ? tr("Periode gratuite terminee - Activation requise")
+            ? tr("Prolongez votre essai depuis votre telephone")
             : (license_.status == "active_lifetime"
                    ? tr("ApazPlayer - Licence A vie active")
                    : (license_.status == "active_1y"
                           ? tr("ApazPlayer - Licence 1 An active")
-                          : (long_offer
-                                 ? tr("ApazPlayer PS5 - 1 An offert")
-                                 : tr("ApazPlayer - Acces gratuit actif"))));
+                          : tr("Ajoutez votre playlist en 30 secondes")));
     ui::text(list, fonts.display, heading, 220, 200, 44, theme.text);
 
     std::string sub;
     if (blocking)
-        sub = tr("Activez cette PS5 sur le portail ApazPlayer puis appuyez sur X pour actualiser.");
+        sub = tr("Votre periode d'essai est terminee. Scannez ce QR code pour continuer sur votre PS5.");
     else if (license_.status == "trial")
-        sub = std::to_string(license_.days_remaining) + " " +
-              (long_offer
-                   ? tr("jour(s) offerts restant(s). Scannez ce QR Code pour envoyer vos playlists depuis votre telephone.")
-                   : tr("jour(s) d'essai restant(s). Scannez cet unique QR Code pour ouvrir votre Espace Membre prive."));
+        sub = tr("Scannez ce QR code avec votre telephone pour coller votre lien M3U ou Xtream.");
     else
-        sub = tr("Gerez votre licence et vos playlists M3U/Xtream a distance depuis le portail.");
+        sub = tr("Gerez vos playlists M3U et Xtream depuis votre telephone.");
     ui::text(list, fonts.regular, sub, 220, 248, 22, theme.text_muted);
 
-    // Top-right pill badge ("1 SCAN = TOUT GERER")
-    const std::string top_pill = tr("1 SCAN = TOUT GERER");
+    // Top-right pill badge: discreet playlist-first pill
+    const std::string top_pill =
+        (blocking || license_.status == "trial")
+            ? tr("1 SCAN = AJOUT RAPIDE")
+            : tr("1 SCAN = TOUT GERER");
     const float top_pill_w = std::clamp(fonts.semibold.measure(top_pill, 17.0f) + 44.0f, 220.0f, 360.0f);
     const Rect top_pill_rect{1700.0f - top_pill_w, 168.0f, top_pill_w, 42.0f};
     list.bordered_rect(top_pill_rect, 21.0f, Color::rgb(0x122d4c).with_alpha(0.85f), 1.5f,
@@ -675,47 +685,48 @@ void App::draw_license(ui::Canvas &canvas) const
     list.bordered_rect(qr_card, 24, tone::accent.with_alpha(0.08f), 2.0f,
                        tone::accent.with_alpha(0.75f));
 
-    const std::string qr_badge = tr("ESPACE MEMBRE & ACTIVATION");
+    const std::string qr_badge = tr("AJOUTER MA PLAYLIST");
     const float qr_badge_w = std::clamp(fonts.semibold.measure(qr_badge, 17.0f) + 44.0f, 260.0f, 480.0f);
     const float qr_badge_x = qr_card.x + (qr_card.w - qr_badge_w) * 0.5f;
     list.rounded_rect({qr_badge_x, 322, qr_badge_w, 40}, 20, tone::accent);
     ui::text(list, fonts.semibold, qr_badge, qr_badge_x + 22.0f, 348, 17, Color::rgb(0x041322));
 
-    // Prefer Member Area QR (/vip?code=APZ-XXXXXX&mac=...) with fallback to license_qr_
+    // Prefer short direct URL (/v/<code>) with fallback to license_qr_
     const bool use_member_qr = member_qr_size_ > 0 && !member_qr_.empty();
     draw_qr_box(use_member_qr ? member_qr_ : license_qr_,
                 use_member_qr ? member_qr_size_ : license_qr_size_,
                 qr_card.x + (qr_card.w - 364.0f) * 0.5f, 384.0f, 364.0f);
 
-    const std::string url_label = "panel.apazplayer.com/vip";
-    const float url_w = fonts.mono.measure(url_label, 21.0f);
-    ui::text(list, fonts.mono, url_label, qr_card.x + (qr_card.w - url_w) * 0.5f, 790, 21,
+    const std::string url_label = !license_.member_code.empty()
+                                      ? ("panel.apazplayer.com/v/" + license_.member_code)
+                                      : std::string("panel.apazplayer.com");
+    const float url_w = fonts.mono.measure(url_label, 19.0f);
+    ui::text(list, fonts.mono, url_label, qr_card.x + (qr_card.w - url_w) * 0.5f, 790, 19,
              tone::accent);
 
-    // --- RIGHT TOP CARD: Member Code + MAC + Device Key ---
+    // --- RIGHT TOP CARD: Discreet Pairing Code + MAC / Device Key ---
     const Rect id_card{804, 294, 896, 198};
-    list.bordered_rect(id_card, 24, tone::night.with_alpha(0.65f), 1.8f,
-                       Color::rgb(0xfbbf24).with_alpha(0.55f));
+    list.bordered_rect(id_card, 24, tone::night.with_alpha(0.60f), 1.5f, theme.outline);
 
-    ui::text(list, fonts.semibold, tr("CODE MEMBRE"), 844, 338, 18, Color::rgb(0xfde68a));
+    ui::text(list, fonts.semibold, tr("CODE DE CONNEXION"), 844, 338, 16, theme.text_muted);
     ui::text(list, fonts.mono,
-             license_.member_code.empty() ? "..." : license_.member_code, 844, 396, 42,
-             Color::rgb(0xfcd34d));
-    ui::text(list, fonts.regular, tr("Connexion directe en 1 scan"), 844, 452, 19, theme.text_muted);
+             license_.member_code.empty() ? "..." : license_.member_code, 844, 396, 40,
+             tone::accent);
+    ui::text(list, fonts.regular, tr("Connexion directe en 1 scan"), 844, 452, 18, theme.text_muted);
 
     // Vertical separator inside ID card
     list.rounded_rect({1242, 326, 2, 134}, 1, theme.outline);
 
-    ui::text(list, fonts.semibold, tr("ADRESSE MAC"), 1278, 338, 18, theme.text_muted);
+    ui::text(list, fonts.semibold, tr("ADRESSE MAC"), 1278, 342, 15, theme.text_muted);
     ui::text(list, fonts.mono,
-             license_.mac_address.empty() ? "..." : license_.mac_address, 1278, 380, 28,
-             theme.text);
-    ui::text(list, fonts.semibold, tr("DEVICE KEY"), 1278, 444, 18, theme.text_muted);
+             license_.mac_address.empty() ? "..." : license_.mac_address, 1278, 380, 24,
+             theme.text_muted);
+    ui::text(list, fonts.semibold, tr("DEVICE KEY"), 1278, 442, 15, theme.text_muted);
     ui::text(list, fonts.mono,
-             license_.device_key.empty() ? "------" : license_.device_key, 1418, 446, 30,
-             tone::accent);
+             license_.device_key.empty() ? "------" : license_.device_key, 1418, 444, 24,
+             theme.text_muted);
 
-    // --- RIGHT BOTTOM CARD: 3 Simple Steps ---
+    // --- RIGHT BOTTOM CARD: 3 Simple Playlist-First Steps ---
     const Rect steps_card{804, 520, 896, 300};
     list.bordered_rect(steps_card, 24, tone::night.with_alpha(0.55f), 1.5f, theme.outline);
 
@@ -724,12 +735,12 @@ void App::draw_license(ui::Canvas &canvas) const
         const char *title;
         const char *desc;
     } steps[3] = {
-        {"1", "Activez votre licence 1 An ou A Vie en 1 clic",
-         "Deblocage immediat sur cette PS5, sans taper a la manette."},
-        {"2", "Envoyez vos playlists M3U / Xtream depuis votre telephone",
-         "Synchronisation automatique chiffree des que vous appuyez sur Triangle."},
-        {"3", "Messagerie directe & suivi prioritaire inclus",
-         "Enregistrez vos coordonnees et echangez avec notre equipe 7j/7."},
+        {"1", "Scannez le QR code avec votre telephone",
+         "Ouvrez la page securisee directement depuis l'appareil photo."},
+        {"2", "Ajoutez votre playlist M3U ou Xtream",
+         "Collez votre lien en quelques secondes, sans rien taper a la manette."},
+        {"3", "Actualisez dans Sources pour regarder",
+         "Vos chaines, films et series s'affichent automatiquement."},
     };
 
     float sy = 556.0f;
@@ -1459,22 +1470,29 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
                    notice.seconds);
     }
 
+    network_ = platform::network_quality_poll();
+
     // A newer version: offered when the app can install it itself, otherwise
     // only said.
     if (platform::license_poll(&license_))
     {
         sync_license_qr();
         static bool launch_qr_shown = false;
-        if (license_.ready && (!license_.usable || license_.welcome_pending))
+        const bool needs_activation = license_.ready && (!license_.usable || license_.status == "trial");
+        if (needs_activation && !launch_qr_shown)
+        {
+            launch_qr_shown = true;
+            license_open_ = true;
+        }
+        else if (license_.ready && !license_.usable)
         {
             license_open_ = true;
             launch_qr_shown = true;
         }
-        else if (license_.ready && !launch_qr_shown)
+        else if (license_.ready && license_.usable && license_.status != "trial")
         {
+            // Once the 1-Year free offer (or Lifetime) is active, stop interrupting startup with the QR modal.
             launch_qr_shown = true;
-            low_trial_shown_ = true;
-            license_open_ = true;
         }
         if (!language_open_)
         {
@@ -1815,6 +1833,46 @@ void App::draw_status(ui::Canvas &canvas) const
                  tone::accent, gfx::Align::center);
     }
     ui::text(canvas.list,canvas.fonts.mono,programme_time(platform::unix_time()),1615,kHeaderY+7,19,shared_.theme.text_muted,gfx::Align::right);
+
+    // Compact 3-bar network quality indicator between clock (1615) and QR shortcut (1656).
+    const gfx::Color off_bar = shared_.theme.text_muted.with_alpha(0.24f);
+    gfx::Color lit_bar = shared_.theme.text_muted.with_alpha(0.38f);
+    int bars = 0;
+    switch (network_.quality)
+    {
+    case platform::NetworkQuality::good:
+        lit_bar = Color::rgb(0x34d399);
+        bars = 3;
+        break;
+    case platform::NetworkQuality::medium:
+        lit_bar = Color::rgb(0xfbbf24);
+        bars = 2;
+        break;
+    case platform::NetworkQuality::weak:
+        lit_bar = Color::rgb(0xf87171);
+        bars = 1;
+        break;
+    case platform::NetworkQuality::offline:
+        lit_bar = Color::rgb(0xef4444, 0.45f);
+        bars = 0;
+        break;
+    case platform::NetworkQuality::unknown:
+        lit_bar = shared_.theme.text_muted.with_alpha(0.35f);
+        bars = 3;
+        break;
+    }
+    const float bar_base_y = kHeaderY + 7.0f;
+    const float bar_x0 = 1625.0f;
+    const float bar_w = 4.0f;
+    const float bar_gap = 3.0f;
+    const float bar_h[3] = {8.0f, 14.0f, 20.0f};
+    for (int i = 0; i < 3; ++i)
+    {
+        const gfx::Color c = (i < bars) ? lit_bar : off_bar;
+        const float h = bar_h[i];
+        canvas.list.rounded_rect({bar_x0 + static_cast<float>(i) * (bar_w + bar_gap), bar_base_y - h, bar_w, h},
+                                 2.0f, c);
+    }
 }
 
 void App::draw_header(ui::Canvas &canvas) const
@@ -1931,8 +1989,9 @@ void App::draw_settings(ui::Canvas &canvas) const
         auto &draw=canvas.list;const auto &fonts=canvas.fonts;const auto &theme=shared_.theme;
         ui::text(draw,fonts.regular,tr("Choisissez une ambiance. Vos préférences sont mémorisées sur cette console."),kMargin,178,23,theme.text_muted);
         const Rect qr_card{96,224,472,284},appearance{592,224,594,284},space{1210,224,614,284},comfort{96,538,1090,320},more{1210,538,614,320};
-        for(const auto &box:{appearance,space,comfort,more})draw.bordered_rect(box,15,tone::panel,1,theme.outline);
-        draw.bordered_rect(qr_card,15,tone::panel,1.5f,tone::accent.with_alpha(0.55f));
+        for(const auto &box:{appearance,space,comfort,more})draw_glass(canvas,theme,box,22.0f);
+        draw_glass(canvas,theme,qr_card,22.0f);
+        draw.bordered_rect(qr_card,22.0f,kClear,1.6f,tone::accent.with_alpha(0.55f));
 
         // Embedded live scannable QR Code card (left)
         const bool use_member_qr = member_qr_size_ > 0 && !member_qr_.empty();
@@ -1964,12 +2023,12 @@ void App::draw_settings(ui::Canvas &canvas) const
                      28.0f, theme.text_muted, gfx::Align::center);
         }
         const float qinfo_x = qr_card.x + 260.0f;
-        ui::text(draw, fonts.semibold, tr("CODE MEMBRE"), qinfo_x, qr_card.y + 51.0f, 16, Color::rgb(0xfde68a));
+        ui::text(draw, fonts.semibold, tr("AJOUTER MA PLAYLIST"), qinfo_x, qr_card.y + 51.0f, 15, theme.text_muted);
         ui::text(draw, fonts.mono, license_.member_code.empty() ? "..." : license_.member_code,
-                 qinfo_x, qr_card.y + 87.0f, 24, Color::rgb(0xfcd34d));
-        ui::text(draw, fonts.regular, tr("Connexion directe en 1 scan"), qinfo_x, qr_card.y + 121.0f, 16, theme.text_muted);
+                 qinfo_x, qr_card.y + 87.0f, 24, tone::accent);
+        ui::text(draw, fonts.regular, tr("Scanner avec votre telephone"), qinfo_x, qr_card.y + 121.0f, 16, theme.text_muted);
         ui::text(draw, fonts.mono, "panel.apazplayer.com", qinfo_x, qr_card.y + 161.0f, 15, tone::accent);
-        ui::text(draw, fonts.mono, "/vip", qinfo_x, qr_card.y + 183.0f, 15, tone::accent);
+        ui::text(draw, fonts.regular, tr("M3U / Xtream en 30 s"), qinfo_x, qr_card.y + 185.0f, 15, theme.text_muted);
         const std::string qr_status =
             license_.status == "active_lifetime"
                 ? tr("Actif À vie")
@@ -2011,17 +2070,25 @@ void App::draw_settings(ui::Canvas &canvas) const
         ui::text(draw,face,face.font->fit(readable(face,name),25,544),1240,space.y+104.0f,25,tone::accent);
         ui::text(draw,fonts.regular,group_digits(shared_.model.counts().channels)+tr(" chaînes"),1240,space.y+148.0f,22,theme.text_muted);
         ui::text(draw,fonts.regular,tr("Favoris et historique conservés sur cette PS5."),1240,space.y+192.0f,20,theme.text_muted);
-        const Rect source_button{1240,space.y+213.0f,554,46};draw.rounded_rect(source_button,9,settings_focus_==5?tone::accent:tone::panel_lit);
-        ui::text(draw,fonts.semibold,tr("Gérer mes sources"),1261,space.y+243.0f,21,settings_focus_==5?tone::ink:theme.text);
+        const Rect source_button{1240,space.y+213.0f,554,48};
+        draw.bordered_rect(source_button,13.0f,settings_focus_==5?tone::accent:tone::panel_lit.with_alpha(0.85f),settings_focus_==5?0.0f:1.0f,theme.outline);
+        ui::text(draw,fonts.semibold,tr("Gérer mes sources"),1261,space.y+244.0f,21,settings_focus_==5?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,"›",source_button.x+source_button.w-24.0f,space.y+244.0f,24,settings_focus_==5?tone::ink:theme.text_muted,gfx::Align::right);
         ui::text(draw,fonts.semibold,tr("Votre confort"),126,comfort.y+43.0f,28,theme.text);
         const char *labels[]={tr("Réduire les animations"),tr("Sons de l’interface"),tr("Agrandir les textes"),tr("Masquer les contenus adultes (+18)")};
         const bool values[]={shared_.settings.reduced_motion,shared_.settings.sounds,shared_.settings.larger_text,shared_.settings.hide_adult};
         for(int i=0;i<4;++i)
         {
             const Rect box{120,comfort.y+65.0f+i*60.f,1042,54};
-            if(settings_focus_==i+1)draw.bordered_rect(box,9,kClear,2,tone::accent);
-            ui::text(draw,fonts.regular,labels[i],140,box.y+36,22,theme.text);
-            ui::text(draw,fonts.semibold,values[i]?tr("Activé"):tr("Désactivé"),1137,box.y+36,21,values[i]?tone::accent:theme.text_muted,gfx::Align::right);
+            const bool focused=settings_focus_==i+1;
+            draw.bordered_rect(box,13.0f,focused?tone::accent.with_alpha(0.12f):tone::night.with_alpha(0.35f),focused?2.0f:1.0f,focused?tone::accent:theme.outline.with_alpha(0.55f));
+            ui::text(draw,fonts.regular,labels[i],142,box.y+35,22,theme.text);
+            // Modern pill toggle switch
+            const Rect track{1084,box.y+13.0f,56,28};
+            draw.rounded_rect(track,14.0f,values[i]?tone::accent:Color::rgb(0x283548));
+            const float knob_x=values[i]?(track.x+track.w-24.0f):(track.x+4.0f);
+            draw.rounded_rect({knob_x,track.y+4.0f,20,20},10.0f,values[i]?tone::ink:Color::rgb(0xdbe7f3));
+            ui::text(draw,fonts.semibold,values[i]?tr("Activé"):tr("Désactivé"),1068,box.y+35,18,values[i]?tone::accent:theme.text_muted,gfx::Align::right);
         }
         ui::text(draw,fonts.semibold,tr("Lecture et application"),1240,more.y+41.0f,26,theme.text);
         const Rect lic_btn{1240,more.y+61.0f,554,48},advanced{1240,more.y+117.0f,554,48},about{1240,more.y+173.0f,554,48},language{1240,more.y+229.0f,554,48};
@@ -2033,16 +2100,20 @@ void App::draw_settings(ui::Canvas &canvas) const
             else if(license_.status=="trial")lic_label=std::string(tr("Activation & Licence"))+" · "+(license_.days_remaining>30?tr("Offert"):tr("Essai"))+" "+std::to_string(std::max(0,license_.days_remaining))+tr("j");
             else lic_label=std::string(tr("Activation & Licence"))+" · "+tr("Expiré");
         }
-        draw.bordered_rect(lic_btn,9,settings_focus_==6?tone::accent:tone::accent.with_alpha(0.14f),1.5f,tone::accent.with_alpha(0.6f));
+        draw.bordered_rect(lic_btn,13.0f,settings_focus_==6?tone::accent:tone::accent.with_alpha(0.14f),1.5f,tone::accent.with_alpha(0.6f));
         ui::text(draw,fonts.semibold,lic_label,1261,lic_btn.y+32.0f,20,settings_focus_==6?tone::ink:tone::accent);
-        draw.rounded_rect(advanced,9,settings_focus_==7?tone::accent:tone::panel_lit);
-        draw.bordered_rect(about,9,settings_focus_==8?tone::accent:tone::accent.with_alpha(0.10f),1.2f,tone::accent.with_alpha(0.45f));
+        ui::text(draw,fonts.semibold,"›",lic_btn.x+lic_btn.w-24.0f,lic_btn.y+32.0f,24,settings_focus_==6?tone::ink:tone::accent,gfx::Align::right);
+        draw.bordered_rect(advanced,13.0f,settings_focus_==7?tone::accent:tone::panel_lit.with_alpha(0.85f),settings_focus_==7?0.0f:1.0f,theme.outline);
+        draw.bordered_rect(about,13.0f,settings_focus_==8?tone::accent:tone::accent.with_alpha(0.10f),1.2f,tone::accent.with_alpha(0.45f));
         ui::text(draw,fonts.semibold,tr("Paramètres avancés du lecteur"),1261,advanced.y+32.0f,20,settings_focus_==7?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,"›",advanced.x+advanced.w-24.0f,advanced.y+32.0f,24,settings_focus_==7?tone::ink:theme.text_muted,gfx::Align::right);
         ui::text(draw,fonts.semibold,tr("Espace Membre & Support (QR)"),1261,about.y+32.0f,20,settings_focus_==8?tone::ink:tone::accent);
-        draw.bordered_rect(language,9,settings_focus_==9?tone::accent:tone::panel_lit,settings_focus_==9?2:0,theme.focus);
+        ui::text(draw,fonts.semibold,"›",about.x+about.w-24.0f,about.y+32.0f,24,settings_focus_==8?tone::ink:tone::accent,gfx::Align::right);
+        draw.bordered_rect(language,13.0f,settings_focus_==9?tone::accent:tone::panel_lit.with_alpha(0.85f),settings_focus_==9?2.0f:1.0f,settings_focus_==9?theme.focus:theme.outline);
         const std::string language_label=std::string(tr("Langue de l’interface"))+" · "+language_name(shared_.settings.interface_language);
         const auto &language_face=face_for(fonts,fonts.semibold,language_label);
-        ui::text(draw,language_face,language_face.font->fit(readable(language_face,language_label),20,510),1261,language.y+32.0f,20,settings_focus_==9?tone::ink:theme.text);
+        ui::text(draw,language_face,language_face.font->fit(readable(language_face,language_label),20,486),1261,language.y+32.0f,20,settings_focus_==9?tone::ink:theme.text);
+        ui::text(draw,fonts.semibold,"›",language.x+language.w-24.0f,language.y+32.0f,24,settings_focus_==9?tone::ink:theme.text_muted,gfx::Align::right);
         ui::text(draw,fonts.regular,"PS5 · "+version_+" · "+tr("Mises à jour manuelles"),1240,more.y+307.0f,17,theme.text_muted);
         return;
     }

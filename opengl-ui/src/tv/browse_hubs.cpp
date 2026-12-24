@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "tv/browse_hubs.hpp"
 #include "tv/draw.hpp"
+#include "tv/guide.hpp"
 #include "tv/i18n.hpp"
+#include "tv/platform.hpp"
 #include "iptv_ime.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <string_view>
 #include <unordered_map>
 namespace ptv
@@ -67,6 +70,44 @@ int channel_quality_score(std::string_view name, bool is_favorite)
     if (has("backup") || has("bak") || has("low"))
         score -= 15;
     return score;
+}
+
+const char *channel_quality_badge(std::string_view name)
+{
+    const std::string low = to_lower_ascii(name);
+    const auto has = [&](std::string_view needle)
+    { return low.find(needle) != std::string::npos; };
+    if (has("8k"))
+        return "8K";
+    if (has("4k") || has("uhd") || has("2160p"))
+        return "4K";
+    if (has("fhd") || has("1080p") || has("fullhd"))
+        return "FHD";
+    if (has("hd") || has("720p"))
+        return "HD";
+    if (has("sd") || has("lq"))
+        return "SD";
+    return nullptr;
+}
+
+bool is_high_quality_badge(const char *badge)
+{
+    if (!badge)
+        return false;
+    return std::string_view(badge) == "4K" || std::string_view(badge) == "8K" ||
+           std::string_view(badge) == "FHD";
+}
+
+unsigned count_recent_live(const Model &model)
+{
+    unsigned count = 0;
+    for (unsigned i = 0; i < model.channel_count(); ++i)
+    {
+        const auto ch = model.channel(i);
+        if (ch.media_kind == iptv::MediaKind::live && model.is_recent(ch))
+            ++count;
+    }
+    return count;
 }
 
 // Normalizes a channel name for smart duplicate grouping while keeping distinct channels apart.
@@ -181,28 +222,33 @@ void LiveHub::sync_category_focus()
         category_focus_ = 0;
         return;
     }
+    if (filter_ == 2)
+    {
+        category_focus_ = 1;
+        return;
+    }
     const std::string active = shared_.model.provider_category();
     if (active.empty())
     {
-        category_focus_ = 1;
+        category_focus_ = 2;
         return;
     }
     for (int i = 0; i < static_cast<int>(cats.size()); ++i)
     {
         if (cats[static_cast<std::size_t>(i)].value == active)
         {
-            category_focus_ = i + 2;
+            category_focus_ = i + 3;
             return;
         }
     }
-    category_focus_ = 1;
+    category_focus_ = 2;
 }
 
 void LiveHub::apply_category(int index)
 {
     auto &model = shared_.model;
     const auto cats = ordered_live_categories(model);
-    const int count = static_cast<int>(cats.size()) + 2;
+    const int count = static_cast<int>(cats.size()) + 3;
     category_focus_ = std::clamp(index, 0, std::max(0, count - 1));
     if (category_focus_ == 0)
     {
@@ -211,13 +257,18 @@ void LiveHub::apply_category(int index)
     }
     else if (category_focus_ == 1)
     {
+        filter_ = 2;
+        model.set_provider_category("");
+    }
+    else if (category_focus_ == 2)
+    {
         filter_ = 0;
         model.set_provider_category("");
     }
     else
     {
         filter_ = 0;
-        model.set_provider_category(cats[static_cast<std::size_t>(category_focus_ - 2)].value);
+        model.set_provider_category(cats[static_cast<std::size_t>(category_focus_ - 3)].value);
     }
     revision_ = ~0u;
     focus_ = 0;
@@ -277,8 +328,13 @@ void LiveHub::update()
     {
         const auto at = model.visible(i);
         const auto item = model.channel(at);
-        if (item.media_kind == iptv::MediaKind::live && (filter_ == 0 || model.is_favorite(item)))
-            raw.push_back(at);
+        if (item.media_kind != iptv::MediaKind::live)
+            continue;
+        if (filter_ == 1 && !model.is_favorite(item))
+            continue;
+        if (filter_ == 2 && !model.is_recent(item))
+            continue;
+        raw.push_back(at);
     }
 
     if (dedup_ && filter_ == 0)
@@ -358,7 +414,7 @@ void LiveHub::searched(const char *value, void *self)
         if (*value != '\0')
         {
             hub.filter_ = 0;
-            hub.category_focus_ = 1;
+            hub.category_focus_ = 2;
             hub.shared_.model.set_provider_category("");
         }
         hub.shared_.model.set_query(value);
@@ -441,10 +497,10 @@ void LiveHub::handle(const InputFrame &input, ui::Feedback &feedback)
     if (zone_ == Zone::categories)
     {
         const auto cats = ordered_live_categories(model);
-        const int count = static_cast<int>(cats.size()) + 2;
-        if (input.is_pressed(Action::touch) && category_focus_ >= 2 && category_focus_ < count)
+        const int count = static_cast<int>(cats.size()) + 3;
+        if (input.is_pressed(Action::touch) && category_focus_ >= 3 && category_focus_ < count)
         {
-            const auto name = cats[static_cast<std::size_t>(category_focus_ - 2)].value;
+            const auto name = cats[static_cast<std::size_t>(category_focus_ - 3)].value;
             if (model.pin_category(name, !model.category_pinned(name)))
             {
                 sync_category_focus();
@@ -454,12 +510,12 @@ void LiveHub::handle(const InputFrame &input, ui::Feedback &feedback)
                 feedback.play(audio::Cue::error);
             return;
         }
-        if (input.is_pressed(Action::west) && category_focus_ >= 2 && category_focus_ < count)
+        if (input.is_pressed(Action::west) && category_focus_ >= 3 && category_focus_ < count)
         {
-            const auto name = cats[static_cast<std::size_t>(category_focus_ - 2)].value;
+            const auto name = cats[static_cast<std::size_t>(category_focus_ - 3)].value;
             if (model.hide_category(name, true))
             {
-                apply_category(1);
+                apply_category(2);
                 feedback.play(audio::Cue::select);
             }
             else
@@ -504,35 +560,36 @@ void LiveHub::handle(const InputFrame &input, ui::Feedback &feedback)
         return;
     }
 
-    // Zone::channels (Right panel — 2-column grid of channels)
-    if (input.nav == Direction::up && focus_ < 2)
+    // Zone::channels (Right panel — 3-column cinema card grid)
+    constexpr int kCols = 3;
+    if (input.nav == Direction::up && focus_ < kCols)
     {
         zone_ = Zone::toolbar;
         return;
     }
-    if (input.nav == Direction::left && (focus_ % 2) == 0)
+    if (input.nav == Direction::left && (focus_ % kCols) == 0)
     {
         zone_ = Zone::categories;
         return;
     }
     if (input.is_pressed(Action::jump_prev))
     {
-        focus_ = std::max(0, focus_ - 10);
+        focus_ = std::max(0, focus_ - 6);
         if (!rows_.empty())
             model.view.focused_channel = selected_id();
         return;
     }
     if (input.is_pressed(Action::jump_next))
     {
-        focus_ = std::min(std::max(0, static_cast<int>(rows_.size()) - 1), focus_ + 10);
+        focus_ = std::min(std::max(0, static_cast<int>(rows_.size()) - 1), focus_ + 6);
         if (!rows_.empty())
             model.view.focused_channel = selected_id();
         return;
     }
     const int move = input.nav == Direction::left    ? -1
                      : input.nav == Direction::right ? 1
-                     : input.nav == Direction::up    ? -2
-                     : input.nav == Direction::down  ? 2
+                     : input.nav == Direction::up    ? -kCols
+                     : input.nav == Direction::down  ? kCols
                                                      : 0;
     focus_ = std::clamp(focus_ + move, 0, std::max(0, static_cast<int>(rows_.size()) - 1));
     if (rows_.empty())
@@ -558,8 +615,8 @@ void LiveHub::handle(const InputFrame &input, ui::Feedback &feedback)
 std::vector<std::string> LiveHub::image_urls() const
 {
     std::vector<std::string> result;
-    const int first = std::max(0, focus_ / 2 - 2) * 2;
-    for (int i = first; i < static_cast<int>(rows_.size()) && i < first + 10; ++i)
+    const int first = std::max(0, focus_ / 3 - 1) * 3;
+    for (int i = first; i < static_cast<int>(rows_.size()) && i < first + 12; ++i)
     {
         const auto image = shared_.model.channel(rows_[static_cast<std::size_t>(i)].index).tvg_logo;
         if (!image.empty())
@@ -576,11 +633,11 @@ void LiveHub::draw(ui::Canvas &canvas) const
     const auto &model = shared_.model;
     const std::string_view active_lang = interface_language();
     const bool is_cjk = active_lang == "ja" || active_lang == "zh";
-
+    const std::int64_t now = static_cast<std::int64_t>(platform::unix_time());
     const auto *source = model.saved_source(model.selected_source_id());
 
-    // Clean start directly with Compact Toolbar (Search | Sort | Dedup toggle)
-    const Rect tools[] = {{96, 166, 680, 56}, {796, 166, 440, 56}, {1256, 166, 568, 56}};
+    // Sleek pill toolbar (Search | Sort | Dedup toggle) + subtle result count on the right
+    const Rect tools[] = {{96, 152, 468, 52}, {586, 152, 240, 52}, {842, 152, 340, 52}};
     std::string dedup_label = dedup_ ? std::string(tr("Doublons : Masqués"))
                                      : std::string(tr("Doublons : Tous"));
     if (dedup_ && hidden_duplicates_ > 0)
@@ -595,41 +652,48 @@ void LiveHub::draw(ui::Canvas &canvas) const
     {
         const bool focused = zone_ == Zone::toolbar && tool_ == i;
         const bool active_dedup = (i == 2 && dedup_);
-        draw.bordered_rect(tools[i], 10, focused ? tone::panel_lit : tone::panel,
-                           focused ? 2 : 1,
+        draw.bordered_rect(tools[i], 26, focused ? tone::panel_lit : tone::panel.with_alpha(0.9f),
+                           focused ? 2.0f : 1.0f,
                            focused ? tone::accent
-                                   : (active_dedup ? tone::accent.with_alpha(.45f) : theme.outline));
-        text(draw, fonts, labels[i], tools[i].x + 20, 202, 21, tools[i].w - 40,
+                                   : (active_dedup ? tone::accent.with_alpha(.42f) : theme.outline));
+        text(draw, fonts, labels[i], tools[i].x + 22, tools[i].y + 33, 19, tools[i].w - 44,
              focused || active_dedup ? theme.text : theme.text_muted, focused);
     }
+    const std::string count_line =
+        group_digits(rows_.size()) + " " + tr(rows_.size() == 1 ? "résultat" : "résultats") +
+        "  ·  L2 / R2";
+    ui::text(draw, fonts.regular, count_line, 1824.0f, 184.0f, 18.0f, theme.text_muted,
+             gfx::Align::right);
 
-    // Left Panel: Categories (x=96, w=468, y=244..974)
-    const Rect cat_panel{96, 244, 468, 730};
-    draw.bordered_rect(cat_panel, 14, tone::panel, zone_ == Zone::categories ? 2 : 1,
-                       zone_ == Zone::categories ? tone::accent : theme.outline);
-    ui::text(draw, fonts.semibold, tr("Catégories"), cat_panel.x + 20, cat_panel.y + 34, 20,
+    // Left Panel: sleek borderless Categories sidebar (x=96, w=468, y=228..976)
+    const Rect cat_panel{96, 228, 468, 748};
+    draw.bordered_rect(cat_panel, 18, Color::rgb(0x0b121c, 0.88f),
+                       zone_ == Zone::categories ? 2.0f : 1.0f,
+                       zone_ == Zone::categories ? tone::accent : theme.outline.with_alpha(0.6f));
+    ui::text(draw, fonts.semibold, tr("Catégories"), cat_panel.x + 22, cat_panel.y + 36, 19,
              theme.text_muted);
 
     const auto cats = ordered_live_categories(model);
-    const int cat_total = static_cast<int>(cats.size()) + 2;
+    const int cat_total = static_cast<int>(cats.size()) + 3;
     const int visible_cats = 11;
     const int first_cat = std::clamp(category_focus_ - 5, 0, std::max(0, cat_total - visible_cats));
-    draw.push_clip({cat_panel.x + 8, cat_panel.y + 46, cat_panel.w - 16, cat_panel.h - 54});
+    const unsigned recent_count = count_recent_live(model);
+    draw.push_clip({cat_panel.x + 8, cat_panel.y + 48, cat_panel.w - 16, cat_panel.h - 58});
     for (int i = first_cat; i < cat_total && i < first_cat + visible_cats; ++i)
     {
         const int slot = i - first_cat;
-        const Rect row{cat_panel.x + 12, cat_panel.y + 52 + slot * 60.f, cat_panel.w - 24, 52};
+        const Rect row{cat_panel.x + 12, cat_panel.y + 54 + slot * 62.f, cat_panel.w - 24, 52};
         const bool selected = (i == category_focus_);
         const bool focused = selected && zone_ == Zone::categories;
         const bool pinned =
-            i >= 2 && model.category_pinned(cats[static_cast<std::size_t>(i - 2)].value);
+            i >= 3 && model.category_pinned(cats[static_cast<std::size_t>(i - 3)].value);
         if (focused)
-            draw.bordered_rect(row, 10, tone::accent.with_alpha(.22f), 2, tone::accent);
+            draw.bordered_rect(row, 12, tone::accent.with_alpha(.22f), 2, tone::accent);
         else if (selected)
-            draw.bordered_rect(row, 10, tone::accent.with_alpha(.12f), 1,
-                               tone::accent.with_alpha(.55f));
+            draw.bordered_rect(row, 12, tone::accent.with_alpha(.12f), 1,
+                               tone::accent.with_alpha(.48f));
         else if (pinned)
-            draw.rounded_rect(row, 10, kWhite.with_alpha(.04f));
+            draw.rounded_rect(row, 12, kWhite.with_alpha(.04f));
 
         std::string cat_name;
         unsigned cat_count = 0;
@@ -640,103 +704,261 @@ void LiveHub::draw(ui::Canvas &canvas) const
         }
         else if (i == 1)
         {
+            cat_name = tr("Récentes");
+            cat_count = recent_count;
+        }
+        else if (i == 2)
+        {
             cat_name = tr("Toutes les catégories");
             cat_count = static_cast<unsigned>(model.channel_count());
         }
         else
         {
-            cat_name = (pinned ? "★  " : "") + cats[static_cast<std::size_t>(i - 2)].value;
-            cat_count = static_cast<unsigned>(cats[static_cast<std::size_t>(i - 2)].count);
+            cat_name = (pinned ? "★  " : "") + cats[static_cast<std::size_t>(i - 3)].value;
+            cat_count = static_cast<unsigned>(cats[static_cast<std::size_t>(i - 3)].count);
         }
         const std::string count_str = group_digits(cat_count);
         const float count_w = std::max(44.f, fonts.semibold.measure(count_str, 15.f) + 20.f);
-        const Rect badge{row.x + row.w - count_w - 10.f, row.y + 13.f, count_w, 28.f};
+        const Rect badge{row.x + row.w - count_w - 10.f, row.y + 12.f, count_w, 28.f};
         draw.rounded_rect(badge, 14,
                           selected ? tone::accent.with_alpha(.22f) : tone::night.with_alpha(.65f));
         ui::text(draw, fonts.semibold, count_str, badge.cx(), badge.y + 19.f, 15.f,
                  selected ? tone::accent : theme.text_muted, gfx::Align::center);
-        text(draw, fonts, cat_name, row.x + 14, row.y + 34, 20, row.w - count_w - 36,
+        text(draw, fonts, cat_name, row.x + 14, row.y + 34, 19, row.w - count_w - 36,
              selected ? (focused ? kWhite : tone::accent) : (pinned ? tone::accent : theme.text),
              selected || pinned);
     }
     draw.pop_clip();
 
-    // Right Panel: Channels (x=586, w=1238, y=244..974)
+    // Right Main Area: Hero Preview Banner + 3-column Cinema Card Grid (x=586..1824)
     const float right_x = 586.f;
-    const std::string count_line =
-        group_digits(rows_.size()) + " " + tr(rows_.size() == 1 ? "résultat" : "résultats") +
-        "   ·   L2 / R2";
-    ui::text(draw, fonts.regular, count_line, right_x, 266, 19, theme.text_muted);
+    const float right_w = 1238.f;
 
-    const int first = std::max(0, focus_ / 2 - 2) * 2;
-    draw.push_clip({right_x - 4, 280, 1246, 694});
-    for (int i = first; i < static_cast<int>(rows_.size()) && i < first + 12; ++i)
+    if (!rows_.empty())
+    {
+        const int hero_idx = std::clamp(focus_, 0, static_cast<int>(rows_.size()) - 1);
+        const Row &hero_row = rows_[static_cast<std::size_t>(hero_idx)];
+        const auto hero = model.channel(hero_row.index);
+        const auto hero_art = art_colors(hero.id);
+        const Rect hero_box{right_x, 228.f, right_w, 224.f};
+
+        draw.bordered_rect(hero_box, 18, tone::panel, 1.0f, theme.outline);
+        // Subtle ambient channel tint across the hero banner (no hard seam)
+        draw.rounded_rect({hero_box.x + 1, hero_box.y + 1, hero_box.w - 2, hero_box.h - 2}, 17,
+                          hero_art.bottom.with_alpha(0.10f));
+
+        // Large hero channel logo
+        const Rect hlogo{hero_box.x + 30.f, hero_box.y + 30.f, 164.f, 164.f};
+        draw.rounded_rect(hlogo, 22, hero_art.bottom);
+        const auto h_img = shared_.images.find(hero.tvg_logo);
+        if (h_img.id)
+        {
+            const float scale = std::min(138.f / h_img.width, 138.f / h_img.height);
+            draw.image(h_img.id,
+                       {hlogo.cx() - h_img.width * scale / 2, hlogo.cy() - h_img.height * scale / 2,
+                        h_img.width * scale, h_img.height * scale},
+                       {0, 0, 1, 1}, kWhite);
+        }
+        else
+        {
+            ui::text(draw, fonts.display, monogram(hero), hlogo.cx(), hlogo.cy() + 18.f, 48.f,
+                     theme.text, gfx::Align::center);
+        }
+
+        // Top badges row: ● EN DIRECT | 4K/FHD/HD | +N flux
+        float bx = hero_box.x + 222.f;
+        const float by = hero_box.y + 34.f;
+        const Rect live_pill{bx, by, 128.f, 28.f};
+        draw.rounded_rect(live_pill, 14, Color::rgb(0xef4444, 0.22f));
+        draw.circle(live_pill.x + 16.f, live_pill.cy(), 4.5f, Color::rgb(0xef4444));
+        ui::text(draw, fonts.semibold, tr("EN DIRECT"), live_pill.x + 28.f, live_pill.y + 19.f,
+                 14.f, theme.text);
+        bx += live_pill.w + 10.f;
+
+        if (const char *qbadge = channel_quality_badge(hero.name))
+        {
+            const bool hi = is_high_quality_badge(qbadge);
+            const float qw = std::max(46.f, fonts.semibold.measure(qbadge, 14.f) + 22.f);
+            const Rect qpill{bx, by, qw, 28.f};
+            draw.rounded_rect(qpill, 14, hi ? tone::accent : tone::panel_lit);
+            ui::text(draw, fonts.semibold, qbadge, qpill.cx(), qpill.y + 19.f, 14.f,
+                     hi ? tone::ink : theme.text, gfx::Align::center);
+            bx += qw + 10.f;
+        }
+        if (hero_row.variants > 1)
+        {
+            const std::string vtext = "+" + std::to_string(hero_row.variants - 1) + " flux";
+            const float vw = std::max(72.f, fonts.semibold.measure(vtext, 14.f) + 22.f);
+            const Rect vpill{bx, by, vw, 28.f};
+            draw.rounded_rect(vpill, 14, kWhite.with_alpha(0.08f));
+            ui::text(draw, fonts.semibold, vtext, vpill.cx(), vpill.y + 19.f, 14.f,
+                     theme.text_muted, gfx::Align::center);
+        }
+
+        // Large channel title
+        text(draw, fonts, std::string(hero.name), hero_box.x + 222.f, hero_box.y + 106.f, 36.f,
+             hero_box.w - 256.f, theme.text, true);
+
+        // Subtitle: Category · Current EPG programme (with HH:MM–HH:MM if available)
+        const Programme *prog = model.guide().now(hero.id, now);
+        std::string sub_line(hero.group_title);
+        if (prog && !prog->title.empty())
+        {
+            if (!sub_line.empty())
+                sub_line += "  ·  ";
+            sub_line += prog->title;
+            if (prog->start > 0 && prog->end > prog->start)
+                sub_line += "  (" + programme_time(prog->start) + "–" + programme_time(prog->end) + ")";
+        }
+        text(draw, fonts, sub_line, hero_box.x + 222.f, hero_box.y + 144.f, 20.f,
+             hero_box.w - 256.f, theme.text_muted);
+
+        // Optional thin EPG progress bar when current programme timing is known
+        if (prog && prog->start > 0 && prog->end > prog->start && now >= prog->start &&
+            now <= prog->end)
+        {
+            const float ratio = std::clamp(
+                static_cast<float>(now - prog->start) / static_cast<float>(prog->end - prog->start),
+                0.0f, 1.0f);
+            const Rect track{hero_box.x + 222.f, hero_box.y + 158.f, 340.f, 4.f};
+            draw.rounded_rect(track, 2.f, kWhite.with_alpha(0.12f));
+            draw.rounded_rect({track.x, track.y, track.w * ratio, track.h}, 2.f, tone::accent);
+        }
+
+        // Clean "Up next" EPG line when available from the guide
+        const Programme *next_prog = model.guide().next(hero.id, now);
+        if (next_prog && !next_prog->title.empty())
+        {
+            std::string next_line = next_prog->title;
+            if (next_prog->start > 0)
+                next_line = programme_time(next_prog->start) + "  ·  " + next_line;
+            text(draw, fonts, next_line, hero_box.x + 222.f, hero_box.y + 190.f, 16.f,
+                 hero_box.w - 256.f, theme.text_muted.with_alpha(0.85f));
+        }
+    }
+
+    // Modern 3-column Cinema Card Grid (2 visible rows below the hero banner)
+    constexpr int kCols = 3;
+    constexpr float kCardW = 400.f;
+    constexpr float kCardH = 228.f;
+    constexpr float kColGap = 19.f;
+    constexpr float kRowGap = 20.f;
+    constexpr float kGridY = 474.f;
+    const int first = std::max(0, focus_ / kCols - 1) * kCols;
+    draw.push_clip({right_x - 4.f, kGridY - 4.f, right_w + 8.f, 508.f});
+    for (int i = first; i < static_cast<int>(rows_.size()) && i < first + 6; ++i)
     {
         const Row &row_item = rows_[static_cast<std::size_t>(i)];
         const auto channel = model.channel(row_item.index);
         const int slot = i - first;
-        const Rect box{right_x + (slot % 2) * 628.f, 286.f + (slot / 2) * 112.f, 608.f, 96.f};
+        const int col = slot % kCols;
+        const int row_slot = slot / kCols;
+        const Rect card{right_x + col * (kCardW + kColGap), kGridY + row_slot * (kCardH + kRowGap),
+                        kCardW, kCardH};
         const bool focused = (zone_ == Zone::channels && focus_ == i);
-        draw.bordered_rect(box, 12, focused ? tone::panel_lit : tone::panel, focused ? 2 : 1,
-                           focused ? tone::accent : theme.outline);
+        draw.bordered_rect(card, 16, focused ? tone::panel_lit : tone::panel,
+                           focused ? 2.5f : 1.0f, focused ? tone::accent : theme.outline);
 
-        const Rect logo{box.x + 14, box.y + 20, 56, 56};
-        draw.rounded_rect(logo, 9, art_colors(channel.id).bottom);
+        // Centered channel logo artwork box
+        const Rect logo{card.cx() - 56.f, card.y + 26.f, 112.f, 102.f};
+        draw.rounded_rect(logo, 16, art_colors(channel.id).bottom);
         const auto image = shared_.images.find(channel.tvg_logo);
         if (image.id)
         {
-            const float scale = std::min(50.f / image.width, 50.f / image.height);
+            const float scale = std::min(92.f / image.width, 82.f / image.height);
             draw.image(image.id,
                        {logo.cx() - image.width * scale / 2, logo.cy() - image.height * scale / 2,
                         image.width * scale, image.height * scale},
                        {0, 0, 1, 1}, kWhite);
         }
         else
-            text(draw, fonts, monogram(channel), logo.x + 12, logo.y + 37, 23, 40, theme.text, true);
-
-        const bool fav = model.is_favorite(channel);
-        const float right_reserve = row_item.variants > 1 ? 116.f : 56.f;
-        text(draw, fonts, std::string(channel.name), box.x + 84, box.y + 40, 21,
-             box.w - 84 - right_reserve, theme.text, true);
-        text(draw, fonts, std::string(channel.group_title), box.x + 84, box.y + 72, 16,
-             box.w - 84 - right_reserve, theme.text_muted);
-
-        if (row_item.variants > 1)
         {
-            const std::string badge = "+" + std::to_string(row_item.variants - 1);
-            const Rect pill{box.x + box.w - 104.f, box.y + 33.f, 52.f, 30.f};
-            draw.rounded_rect(pill, 8, tone::accent.with_alpha(.18f));
-            ui::text(draw, fonts.semibold, badge, pill.x + 10.f, pill.y + 21.f, 16, tone::accent);
+            ui::text(draw, fonts.display, monogram(channel), logo.cx(), logo.cy() + 12.f, 34.f,
+                     theme.text, gfx::Align::center);
         }
+
+        // Favorite star top-right
+        const bool fav = model.is_favorite(channel);
         const char *star = is_cjk ? (fav ? "*" : "") : (fav ? "★" : "☆");
         if (*star)
-            ui::text(draw, fonts.semibold, star, box.x + box.w - 42.f, box.y + 58.f, 26,
-                     fav ? Color::rgb(0xffd276) : theme.text_muted);
+            ui::text(draw, fonts.semibold, star, card.x + card.w - 30.f, card.y + 34.f, 22.f,
+                     fav ? Color::rgb(0xffd276) : theme.text_muted.with_alpha(0.65f),
+                     gfx::Align::center);
+
+        // Bottom-right badge (quality pill 4K/FHD/HD/SD or +N variants)
+        const char *qbadge = channel_quality_badge(channel.name);
+        float right_reserve = 22.f;
+        if (qbadge)
+        {
+            const bool hi = is_high_quality_badge(qbadge);
+            const float qw = std::max(40.f, fonts.semibold.measure(qbadge, 13.f) + 16.f);
+            const Rect qpill{card.x + card.w - qw - 18.f, card.y + 154.f, qw, 24.f};
+            draw.rounded_rect(qpill, 6,
+                              hi ? tone::accent.with_alpha(0.22f) : kWhite.with_alpha(0.08f));
+            ui::text(draw, fonts.semibold, qbadge, qpill.cx(), qpill.y + 17.f, 13.f,
+                     hi ? tone::accent : theme.text_muted, gfx::Align::center);
+            right_reserve = qw + 30.f;
+        }
+        else if (row_item.variants > 1)
+        {
+            const std::string badge = "+" + std::to_string(row_item.variants - 1);
+            const float vw = std::max(38.f, fonts.semibold.measure(badge, 13.f) + 16.f);
+            const Rect vpill{card.x + card.w - vw - 18.f, card.y + 154.f, vw, 24.f};
+            draw.rounded_rect(vpill, 6, tone::accent.with_alpha(0.18f));
+            ui::text(draw, fonts.semibold, badge, vpill.cx(), vpill.y + 17.f, 13.f, tone::accent,
+                     gfx::Align::center);
+            right_reserve = vw + 30.f;
+        }
+
+        // Bottom-left channel title + EPG subtitle (or category)
+        text(draw, fonts, std::string(channel.name), card.x + 20.f, card.y + 172.f, 20.f,
+             card.w - 20.f - right_reserve, theme.text, true);
+        const Programme *prog = model.guide().now(channel.id, now);
+        std::string card_sub;
+        if (prog && !prog->title.empty())
+        {
+            card_sub = prog->title;
+            if (prog->start > 0)
+                card_sub += "  —  " + programme_time(prog->start);
+        }
+        else
+        {
+            card_sub = std::string(channel.group_title);
+        }
+        text(draw, fonts, card_sub, card.x + 20.f, card.y + 202.f, 15.f, card.w - 40.f,
+             theme.text_muted);
     }
     draw.pop_clip();
 
     if (rows_.empty())
     {
         ui::text(draw, fonts.semibold,
-                 filter_ ? tr("Vos favoris vous attendent ici.")
-                         : tr("Retrouvez vos chaînes en un instant."),
-                 right_x + 20, 560, 32, theme.text);
+                 filter_ == 1 ? tr("Vos favoris vous attendent ici.")
+                 : filter_ == 2 ? tr("Vos chaînes récentes apparaîtront ici.")
+                                : tr("Retrouvez vos chaînes en un instant."),
+                 right_x + 20, 520, 32, theme.text);
         ui::text(draw, fonts.regular,
-                 filter_ ? tr("Sélectionnez une chaîne, puis appuyez sur Carré pour l’ajouter à vos favoris.")
-                 : source ? tr("Aucune chaîne ne correspond à cette recherche.")
-                          : tr("Ajoutez une source dans Sources pour commencer."),
-                 right_x + 20, 610, 21, theme.text_muted);
+                 filter_ == 1
+                     ? tr("Sélectionnez une chaîne, puis appuyez sur Carré pour l’ajouter à vos favoris.")
+                 : filter_ == 2 ? tr("Regardez une chaîne TV pour la retrouver rapidement ici.")
+                 : source       ? tr("Aucune chaîne ne correspond à cette recherche.")
+                                : tr("Ajoutez une source dans Sources pour commencer."),
+                 right_x + 20, 570, 21, theme.text_muted);
     }
 }
 
 void SourcesHub::handle(const InputFrame &input, ui::Feedback &feedback)
 {
     auto &model = shared_.model;
+    const bool allow_local = shared_.license_ready && shared_.license_is_paid;
     std::vector<SavedSource> sources;
     for (const auto &source : model.saved_sources())
         if (source.kind >= 1 && source.kind <= 5 && !source.url.empty())
             sources.push_back(source);
-    const int max_focus = int(sources.size()) + 2;
+    // Trial: [existing sources..., 0: Actualiser (Cloud), 1: Agrandir QR / Licence]
+    // Paid:  [existing sources..., 0: Actualiser (Cloud), 1: Ajouter M3U, 2: Ajouter Xtream, 3: QR / Licence]
+    const int extra_actions = allow_local ? 4 : 2;
+    const int max_focus = std::max(0, int(sources.size()) + extra_actions - 1);
     focus_ = std::clamp(focus_, 0, max_focus);
     if (confirm_remove_)
     {
@@ -785,14 +1007,29 @@ void SourcesHub::handle(const InputFrame &input, ui::Feedback &feedback)
             model.use_saved_source(sources[focus_].id);
             feedback.play(audio::Cue::select);
         }
-        else if (focus_ == int(sources.size()))
-            model.add_source(iptv::SourceKind::Custom);
-        else if (focus_ == int(sources.size()) + 1)
-            model.add_source(iptv::SourceKind::Xtream);
         else
         {
-            open_license_ = true;
-            feedback.play(audio::Cue::select);
+            const int act = focus_ - int(sources.size());
+            if (act == 0)
+            {
+                platform::license_refresh();
+                model.announce(Level::ready, tr("Synchronisation en cours..."),
+                               tr("Recuperation de vos playlists depuis votre Espace Membre."), 3);
+                feedback.play(audio::Cue::select);
+            }
+            else if (allow_local && act == 1)
+            {
+                model.add_source(iptv::SourceKind::Custom);
+            }
+            else if (allow_local && act == 2)
+            {
+                model.add_source(iptv::SourceKind::Xtream);
+            }
+            else
+            {
+                open_license_ = true;
+                feedback.play(audio::Cue::select);
+            }
         }
     }
     if (input.is_pressed(Action::west) && focus_ < int(sources.size()))
@@ -808,44 +1045,136 @@ void SourcesHub::draw(ui::Canvas &canvas) const
     const auto &fonts = canvas.fonts;
     const auto &theme = shared_.theme;
     const auto &model = shared_.model;
-    ui::text(draw, fonts.regular, tr("Vos playlists et comptes IPTV, réunis dans votre espace."),
+    const bool allow_local = shared_.license_ready && shared_.license_is_paid;
+
+    ui::text(draw, fonts.regular,
+             allow_local
+                 ? tr("Vos playlists et comptes IPTV, réunis dans votre espace.")
+                 : tr("Scannez le QR Code pour ajouter votre playlist, puis appuyez sur Actualiser."),
              kMargin, 178, 23, theme.text_muted);
+
+    // Top-right mode pill
+    const std::string mode_pill =
+        shared_.license_ready
+            ? (shared_.license_is_paid ? tr("LICENCE ACTIVE · PLAYLISTS ILLIMITEES")
+                                       : tr("ESSAI GRATUIT · 1 PLAYLIST · +7J OFFERTS"))
+            : tr("ESPACE MEMBRE · SOURCES");
+    const Color pill_accent =
+        (shared_.license_ready && !shared_.license_is_paid) ? Color::rgb(0xfcd34d) : tone::accent;
+    const float pill_w = std::clamp(fonts.semibold.measure(mode_pill, 16.0f) + 40.0f, 240.0f, 520.0f);
+    const Rect pill_rect{kWidth - kMargin - pill_w, 148.0f, pill_w, 38.0f};
+    draw.bordered_rect(pill_rect, 19.0f, pill_accent.with_alpha(0.12f), 1.3f,
+                       pill_accent.with_alpha(0.55f));
+    ui::text(draw, fonts.semibold, mode_pill, pill_rect.cx(), pill_rect.y + 25.0f, 16.0f,
+             pill_accent, gfx::Align::center);
+
     std::vector<SavedSource> sources;
     for (const auto &source : model.saved_sources())
         if (source.kind >= 1 && source.kind <= 5 && !source.url.empty())
             sources.push_back(source);
+
+    // In trial mode: draw the live scannable QR hero card at the top of Sources
+    float grid_top = 220.0f;
+    if (!allow_local)
+    {
+        const Rect qr_banner{kMargin, 214.0f, kWidth - kMargin * 2.0f, 286.0f};
+        draw_glass(canvas, theme, qr_banner, 24.0f);
+        draw.bordered_rect(qr_banner, 24.0f, kClear, 1.6f, tone::accent.with_alpha(0.55f));
+
+        // Scannable QR box on the left
+        const Rect qr_frame{qr_banner.x + 28.0f, qr_banner.y + 24.0f, 238.0f, 238.0f};
+        draw.bordered_rect(qr_frame, 18.0f, tone::accent.with_alpha(0.08f), 1.4f,
+                           tone::accent.with_alpha(0.55f));
+        if (shared_.member_qr_size > 0 && !shared_.member_qr.empty())
+        {
+            const float max_px = 216.0f;
+            const int qsize = shared_.member_qr_size;
+            const float cell = std::floor(max_px / (qsize + 6));
+            const float size = cell * (qsize + 6);
+            const float qr_x = qr_frame.x + (qr_frame.w - size) * 0.5f;
+            const float qr_y = qr_frame.y + (qr_frame.h - size) * 0.5f;
+            const float rtl_w = draw.rtl_width();
+            const float qr_left = rtl_w > 0.0f ? (rtl_w - (qr_x + size)) : qr_x;
+            gfx::ScopedRtl ltr(draw, 0.0f);
+            draw.rounded_rect({qr_left, qr_y, size, size}, 12.0f, Color::rgb(0xffffff));
+            for (int y = 0; y < qsize; ++y)
+                for (int x = 0; x < qsize; ++x)
+                    if (shared_.member_qr[static_cast<std::size_t>(y * qsize + x)])
+                        draw.rounded_rect({qr_left + (x + 3) * cell, qr_y + (y + 3) * cell, cell, cell},
+                                          0.0f, Color::rgb(0x000000));
+        }
+
+        // Right side info inside QR banner
+        const float tx = qr_banner.x + 300.0f;
+        const float tw = qr_banner.w - 336.0f;
+        ui::text(draw, fonts.semibold, tr("AJOUT RAPIDE · M3U / XTREAM"), tx,
+                 qr_banner.y + 48.0f, 17.0f, tone::accent);
+        ui::text(draw, fonts.display, tr("Scannez pour ajouter votre playlist"), tx,
+                 qr_banner.y + 96.0f, 34.0f, theme.text);
+        ui::paragraph(
+            draw, fonts.regular,
+            tr("1. Scannez ce QR code avec votre telephone pour coller votre lien M3U ou Xtream.\n2. Selectionnez « Actualiser mes playlists » ci-dessous pour charger vos chaines.\nAucune saisie a la manette necessaire."),
+            tx, qr_banner.y + 138.0f, 21.0f, tw, 31.0f, theme.text_muted, 4);
+        if (!shared_.member_code.empty())
+        {
+            const Rect code_pill{tx, qr_banner.y + 226.0f, 520.0f, 40.0f};
+            draw.bordered_rect(code_pill, 12.0f, tone::accent.with_alpha(0.08f), 1.2f,
+                               tone::accent.with_alpha(0.45f));
+            const std::string code_str = std::string(tr("CODE : ")) + shared_.member_code +
+                                         "  ·  panel.apazplayer.com";
+            ui::text(draw, fonts.mono, fonts.mono.font->fit(code_str, 18.0f, 492.0f),
+                     code_pill.cx(), code_pill.y + 26.0f, 18.0f, tone::accent,
+                     gfx::Align::center);
+        }
+        grid_top = 526.0f;
+    }
+
+    const int extra_actions = allow_local ? 4 : 2;
+    const int total_tiles = int(sources.size()) + extra_actions;
+    const int max_visible = allow_local ? 6 : 4;
     const int first = std::max(0, focus_ / 2 - 1) * 2;
-    for (int i = first; i < int(sources.size()) + 3 && i < first + 6; ++i)
+    for (int i = first; i < total_tiles && i < first + max_visible; ++i)
     {
         const int slot = i - first;
-        const Rect box{kMargin + (slot % 2) * 876.f, 220 + (slot / 2) * 216.f, 852, 188};
+        const float card_h = allow_local ? 188.0f : 164.0f;
+        const float row_gap = allow_local ? 216.0f : 186.0f;
+        const Rect box{kMargin + (slot % 2) * 876.f, grid_top + (slot / 2) * row_gap, 852, card_h};
         const bool selected = i == focus_;
         const bool existing = i < int(sources.size());
         const bool is_active = existing && sources[i].id == model.selected_source_id();
-        draw.bordered_rect(box, 15, selected ? tone::panel_lit : tone::panel,
-                           selected ? 2 : (is_active ? 1.5f : 1),
+        draw_glass(canvas, theme, box, 20.0f);
+        draw.bordered_rect(box, 20.0f,
+                           selected ? tone::accent.with_alpha(0.10f) : kClear,
+                           selected ? 2.2f : (is_active ? 1.5f : 1.0f),
                            selected    ? tone::accent
                            : is_active ? tone::accent.with_alpha(.55f)
                                        : theme.outline);
-        const bool is_m3u = i == int(sources.size());
-        const bool is_xtream = i == int(sources.size()) + 1;
-        const std::string title = existing   ? sources[i].name
-                                  : is_m3u   ? tr("Ajouter une playlist M3U")
+        const int act = i - int(sources.size());
+        const bool is_sync = !existing && act == 0;
+        const bool is_m3u = !existing && allow_local && act == 1;
+        const bool is_xtream = !existing && allow_local && act == 2;
+        const std::string title = existing    ? sources[i].name
+                                  : is_sync   ? tr("Actualiser mes playlists")
+                                  : is_m3u    ? tr("Ajouter une playlist M3U")
                                   : is_xtream ? tr("Ajouter un compte Xtream")
-                                              : tr("QR Code · Smartphone / Licence");
-        const std::string kicker = existing              ? (sources[i].kind == 1 ? "M3U" : "XTREAM")
-                                   : (is_m3u || is_xtream) ? tr("+ AJOUTER")
+                                              : tr("Agrandir le QR Code / Licence");
+        const std::string kicker = existing
+                                       ? (sources[i].kind == 1 ? "M3U" : "XTREAM")
+                                   : is_sync ? tr("ESPACE MEMBRE · CLOUD")
+                                   : (is_m3u || is_xtream) ? tr("+ AJOUTER EN LOCAL")
                                                            : tr("PORTAIL WEB");
-        text(draw, fonts, kicker, box.x + 28, box.y + 40, 17, 780, tone::accent, true);
-        text(draw, fonts, title, box.x + 28, box.y + 88, 30, 780, theme.text, true);
+        text(draw, fonts, kicker, box.x + 28, box.y + 38, 16, 780, tone::accent, true);
+        text(draw, fonts, title, box.x + 28, box.y + 84, 28, 780, theme.text, true);
         const std::string detail =
-            existing ? (is_active
-                            ? tr("✓  Source active · Carré pour gérer")
-                            : tr("Croix pour activer · Carré pour gérer"))
+            existing
+                ? (is_active ? tr("✓  Source active · Carré pour gérer")
+                             : tr("Croix pour activer · Carré pour gérer"))
+            : is_sync
+                ? tr("Appuyez sur Croix pour charger vos playlists ajoutées sur votre téléphone.")
             : is_m3u ? tr("Utilisez l’adresse de votre playlist personnelle.")
             : is_xtream ? tr("Adresse du serveur, utilisateur et mot de passe.")
-                        : tr("Scannez le QR code pour envoyer vos playlists depuis votre téléphone.");
-        text(draw, fonts, detail, box.x + 28, box.y + 142, 21, 780,
+                        : tr("Affichez le QR Code en plein écran et votre statut de licence.");
+        text(draw, fonts, detail, box.x + 28, box.y + (allow_local ? 138.0f : 126.0f), 20, 780,
              is_active ? tone::accent : theme.text_muted, is_active);
     }
     if (actions_ || confirm_remove_)

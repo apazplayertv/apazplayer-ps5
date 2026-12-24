@@ -279,6 +279,7 @@ class App
     unsigned pair_seconds_ = 0;
     bool pairing_open_ = false, pair_requested_ = false, forget_requested_ = false;
     platform::LicenseState license_;
+    platform::NetworkState network_;
     std::string license_qr_url_;
     std::vector<bool> license_qr_;
     int license_qr_size_ = 0;
@@ -286,7 +287,6 @@ class App
     std::vector<bool> member_qr_;
     int member_qr_size_ = 0;
     bool license_open_ = false;
-    bool low_trial_shown_ = false;
     float license_poll_timer_ = 0.0f;
     bool settings_changed_ = false;
     bool failure_seen_ = false;
