@@ -1053,20 +1053,18 @@ void SourcesHub::draw(ui::Canvas &canvas) const
                  : tr("Scannez le QR Code pour ajouter votre playlist, puis appuyez sur Actualiser."),
              kMargin, 178, 23, theme.text_muted);
 
-    // Top-right mode pill
-    const std::string mode_pill =
-        shared_.license_ready
-            ? (shared_.license_is_paid ? tr("LICENCE ACTIVE · PLAYLISTS ILLIMITEES")
-                                       : tr("ESSAI GRATUIT · 1 PLAYLIST · +7J OFFERTS"))
-            : tr("ESPACE MEMBRE · SOURCES");
-    const Color pill_accent =
-        (shared_.license_ready && !shared_.license_is_paid) ? Color::rgb(0xfcd34d) : tone::accent;
-    const float pill_w = std::clamp(fonts.semibold.measure(mode_pill, 16.0f) + 40.0f, 240.0f, 520.0f);
-    const Rect pill_rect{kWidth - kMargin - pill_w, 148.0f, pill_w, 38.0f};
-    draw.bordered_rect(pill_rect, 19.0f, pill_accent.with_alpha(0.12f), 1.3f,
-                       pill_accent.with_alpha(0.55f));
-    ui::text(draw, fonts.semibold, mode_pill, pill_rect.cx(), pill_rect.y + 25.0f, 16.0f,
-             pill_accent, gfx::Align::center);
+    // Top-right mode pill (shown when license is active)
+    if (shared_.license_ready && shared_.license_is_paid)
+    {
+        const std::string mode_pill = tr("LICENCE ACTIVE · PLAYLISTS ILLIMITEES");
+        const float pill_w =
+            std::clamp(fonts.semibold.measure(mode_pill, 16.0f) + 40.0f, 240.0f, 520.0f);
+        const Rect pill_rect{kWidth - kMargin - pill_w, 148.0f, pill_w, 38.0f};
+        draw.bordered_rect(pill_rect, 19.0f, tone::accent.with_alpha(0.12f), 1.3f,
+                           tone::accent.with_alpha(0.55f));
+        ui::text(draw, fonts.semibold, mode_pill, pill_rect.cx(), pill_rect.y + 25.0f, 16.0f,
+                 tone::accent, gfx::Align::center);
+    }
 
     std::vector<SavedSource> sources;
     for (const auto &source : model.saved_sources())

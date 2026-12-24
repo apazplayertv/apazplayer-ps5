@@ -385,21 +385,19 @@ void SourcesScreen::draw(ui::Canvas &canvas) const
              tone::accent, gfx::Align::left, 4);
     ui::text(draw, fonts.display, tr("Sources"), kMargin - 3, 224, 60, theme.text);
 
-    // Top-right mode pill (Trial vs Paid Unlimited)
+    // Top-right mode pill (shown when license is active)
     const bool allow_local = !shared_.license_ready || shared_.license_is_paid;
-    const std::string mode_pill =
-        shared_.license_ready
-            ? (shared_.license_is_paid ? tr("LICENCE ACTIVE · PLAYLISTS ILLIMITEES")
-                                       : tr("ESSAI GRATUIT · 1 PLAYLIST · +7J OFFERTS"))
-            : tr("ESPACE MEMBRE · SOURCES");
-    const Color pill_accent =
-        (shared_.license_ready && !shared_.license_is_paid) ? Color::rgb(0xfcd34d) : tone::accent;
-    const float pill_w = std::clamp(fonts.semibold.measure(mode_pill, 16.0f) + 40.0f, 240.0f, 520.0f);
-    const Rect pill_rect{kWidth - kMargin - pill_w, 178.0f, pill_w, 38.0f};
-    draw.bordered_rect(pill_rect, 19.0f, pill_accent.with_alpha(0.12f), 1.3f,
-                       pill_accent.with_alpha(0.55f));
-    ui::text(draw, fonts.semibold, mode_pill, pill_rect.cx(), pill_rect.y + 25.0f, 16.0f,
-             pill_accent, gfx::Align::center);
+    if (shared_.license_ready && shared_.license_is_paid)
+    {
+        const std::string mode_pill = tr("LICENCE ACTIVE · PLAYLISTS ILLIMITEES");
+        const float pill_w =
+            std::clamp(fonts.semibold.measure(mode_pill, 16.0f) + 40.0f, 240.0f, 520.0f);
+        const Rect pill_rect{kWidth - kMargin - pill_w, 178.0f, pill_w, 38.0f};
+        draw.bordered_rect(pill_rect, 19.0f, tone::accent.with_alpha(0.12f), 1.3f,
+                           tone::accent.with_alpha(0.55f));
+        ui::text(draw, fonts.semibold, mode_pill, pill_rect.cx(), pill_rect.y + 25.0f, 16.0f,
+                 tone::accent, gfx::Align::center);
+    }
 
     list_.draw(canvas);
     const auto focused = list_.row_rect(list_.focus());
