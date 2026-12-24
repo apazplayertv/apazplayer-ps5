@@ -1013,6 +1013,8 @@ void SourcesHub::handle(const InputFrame &input, ui::Feedback &feedback)
             if (act == 0)
             {
                 platform::license_refresh();
+                if (model.is_set_up(model.active_source()) && !model.refreshing())
+                    model.refresh();
                 model.announce(Level::ready, tr("Synchronisation en cours..."),
                                tr("Recuperation de vos playlists depuis votre Espace Membre."), 3);
                 feedback.play(audio::Cue::select);

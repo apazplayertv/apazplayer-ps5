@@ -31,9 +31,10 @@ namespace
 constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/device/handshake";
 constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/device/heartbeat";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
+constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.37";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.37 PS5";
+constexpr const char *kAppVersion = "1.0.38";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.38 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -975,10 +976,13 @@ void *handshake_worker(void *)
     std::vector<ptv::platform::RemotePlaylist> remote_playlists;
     bool playlists_fetch_ok = false;
     std::string fresh_token;
+void sync_library_with_panel(const std::string &token);
+
     if (http_code >= 200 && http_code < 300 && ok && next.usable)
     {
         fresh_token = json_get_string(response, "device_token");
         remote_playlists = fetch_remote_playlists(fresh_token, &playlists_fetch_ok);
+        sync_library_with_panel(fresh_token);
     }
 
     const std::lock_guard<std::mutex> guard(g_lock);
@@ -997,10 +1001,63 @@ void *handshake_worker(void *)
     return nullptr;
 }
 
+void sync_library_with_panel(const std::string &token)
+{
+    if (token.empty())
+        return;
+
+    const std::string cache_path = tv_data_file("library_sync_cache.json");
+    const std::string local_payload = read_small_file(cache_path);
+    const bool has_local_push = !local_payload.empty() && local_payload[0] == '{' &&
+                                local_payload.find("\"synced\":false") == std::string::npos;
+
+    CURL *easy = curl_easy_init();
+    if (!easy)
+        return;
+
+    console_curl_setup(easy);
+    struct curl_slist *headers = nullptr;
+    const std::string auth = std::string("Authorization: Bearer ") + token;
+    headers = curl_slist_append(headers, "Accept: application/json");
+    headers = curl_slist_append(headers, auth.c_str());
+
+    std::string response;
+    curl_easy_setopt(easy, CURLOPT_URL, kPanelLibraryUrl);
+    curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
+    if (has_local_push)
+    {
+        headers = curl_slist_append(headers, "Content-Type: application/json");
+        curl_easy_setopt(easy, CURLOPT_POST, 1L);
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDS, local_payload.c_str());
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(local_payload.size()));
+    }
+    curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
+    curl_easy_setopt(easy, CURLOPT_TIMEOUT, 12L);
+    curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 8L);
+    curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
+    curl_easy_setopt(easy, CURLOPT_WRITEDATA, &response);
+
+    const CURLcode rc = curl_easy_perform(easy);
+    long http_code = 0;
+    if (rc == CURLE_OK)
+        curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &http_code);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(easy);
+
+    if (rc == CURLE_OK && http_code >= 200 && http_code < 300 &&
+        !response.empty() && response.size() <= kMaxResponseBytes &&
+        response.find("\"synced\":true") != std::string::npos)
+    {
+        write_small_file(cache_path, response);
+    }
+}
+
 void *heartbeat_worker(void *)
 {
     // Wait briefly so the initial startup handshake obtains a device_token.
     sleep(8);
+    unsigned int tick = 0;
     for (;;)
     {
         std::string token;
@@ -1055,6 +1112,8 @@ void *heartbeat_worker(void *)
                 curl_slist_free_all(headers);
                 curl_easy_cleanup(easy);
             }
+            if ((tick++ % 2u) == 1u)
+                sync_library_with_panel(token);
         }
         sleep(60);
     }
