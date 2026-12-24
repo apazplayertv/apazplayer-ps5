@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.29`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.35`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.29` (`contentVersion: 01.000.029`) |
+| Version actuelle | `1.0.35` (`contentVersion: 01.000.035`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -57,7 +57,7 @@ ApazPlayer PS5 est dérivé de [ProsperoTV](https://github.com/ThatGuyKalvin/Pro
 Par rapport à la base d'origine, ApazPlayer PS5 apporte :
 - **Portail web & QR Code natif (`panel.apazplayer.com`)** : affichage sur la TV d'une adresse MAC virtuelle, d'une Device Key et d'un QR Code pour gérer et envoyer ses playlists M3U / Xtream depuis un smartphone sans tout saisir à la manette.
 - **Écosystème multi-plateformes unifié** (Windows, Android / Android TV, PS5, Samsung Tizen, LG webOS).
-- **Support complet 5 langues** (Français, English, Español, Português, العربية avec mise en forme RTL complète via HarfBuzz/FriBidi).
+- **Support complet 11 langues** (Français, English, Español, Português, Deutsch, Italiano, Nederlands, العربية avec mise en forme RTL complète via HarfBuzz/FriBidi, 日本語, 中文 et Русский).
 - **Confidentialité** : les URLs et identifiants M3U/Xtream restent stockés localement dans `/data/apazplayer` et ne sont jamais transmis lors du handshake de licence (seuls l'empreinte matérielle locale, la version de l'app et des compteurs numériques de sources sont envoyés). Un accès complet gratuit d'1 an est offert sur PS5, suivi d'une activation optionnelle via le portail.
 
 ## Licence & Support
