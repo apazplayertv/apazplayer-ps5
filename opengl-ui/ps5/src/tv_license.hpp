@@ -8,5 +8,7 @@ namespace tv
 
 void start_license_check();
 void set_live_state(const char *state, const char *source_type = nullptr);
+void set_active_playlist(const char *playlist_id, const char *playlist_name,
+                         const char *source_type = nullptr);
 
 } // namespace tv

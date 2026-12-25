@@ -76,6 +76,34 @@ print(title_id, value["contentVersion"])
 PY
 )
 
+# Keep kAppVersion / kUserAgent in tv_license.cpp aligned with sce_sys/param.json
+# so panel handshake/heartbeat telemetry never lags behind the packaged version.
+license_cpp="$root/opengl-ui/ps5/src/tv_license.cpp"
+if [[ -f $license_cpp ]]; then
+    python3 - "$license_cpp" "$content_version" <<'PY'
+from pathlib import Path
+import re, sys
+
+path = Path(sys.argv[1])
+major, minor, patch = (int(part) for part in sys.argv[2].split("."))
+semver = f"{major}.{minor}.{patch}"
+text = path.read_text(encoding="utf-8")
+updated = re.sub(
+    r'constexpr const char \*kAppVersion = "[^"]*";',
+    f'constexpr const char *kAppVersion = "{semver}";',
+    text,
+)
+updated = re.sub(
+    r'constexpr const char \*kUserAgent = "ApazPlayer/[^"]* PS5";',
+    f'constexpr const char *kUserAgent = "ApazPlayer/{semver} PS5";',
+    updated,
+)
+if updated != text:
+    path.write_text(updated, encoding="utf-8", newline="\n")
+    print(f"Synced tv_license.cpp version to {semver} (from sce_sys/param.json)")
+PY
+fi
+
 # Loader/container constants validated on firmware 6.02 and 12.70. These are
 # deliberately separate from the public application version in param.json.
 module_sdk=0x02000009

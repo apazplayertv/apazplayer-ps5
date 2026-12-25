@@ -26,7 +26,24 @@ if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
     Fail "WSL was not found. Install WSL and a Linux distribution first."
 }
 
-$build = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "tools/build.sh"
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$paramPath = Join-Path $root "sce_sys/param.json"
+$licenseCpp = Join-Path $root "opengl-ui/ps5/src/tv_license.cpp"
+if ((Test-Path $paramPath) -and (Test-Path $licenseCpp)) {
+    $paramJson = Get-Content -Path $paramPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($paramJson.contentVersion -match '^(\d+)\.(\d+)\.(\d+)$') {
+        $semver = "$([int]$Matches[1]).$([int]$Matches[2]).$([int]$Matches[3])"
+        $cppText = Get-Content -Path $licenseCpp -Raw -Encoding UTF8
+        $updated = [regex]::Replace($cppText, 'constexpr const char \*kAppVersion = "[^"]*";', "constexpr const char *kAppVersion = `"$semver`";")
+        $updated = [regex]::Replace($updated, 'constexpr const char \*kUserAgent = "ApazPlayer/[^"]* PS5";', "constexpr const char *kUserAgent = `"ApazPlayer/$semver PS5`";")
+        if ($updated -ne $cppText) {
+            [IO.File]::WriteAllText($licenseCpp, $updated, [Text.UTF8Encoding]::new($false))
+            Write-Host "Synced tv_license.cpp version to $semver (from sce_sys/param.json)"
+        }
+    }
+}
+
+$build = Join-Path $root "tools/build.sh"
 $arguments = @("--exec", "env")
 foreach ($name in @(
         "APP_DEFINITIONS",

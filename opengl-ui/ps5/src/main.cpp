@@ -1415,10 +1415,30 @@ int main()
     std::optional<ptv::PlaybackResume> next_resume;
     std::optional<iptv_hls_quality_t> next_quality;
     bool next_auto_quality = false;
+    auto sync_active_playlist = [](const ptv::Model &m) {
+        const auto *active_src = m.saved_source(m.selected_source_id());
+        if (active_src && m.is_set_up(m.active_source()))
+        {
+            const char *src_type = nullptr;
+            if (active_src->kind == 1)
+                src_type = "m3u";
+            else if (active_src->kind == 2)
+                src_type = "xtream";
+            else if (active_src->kind == 3)
+                src_type = "portal";
+            const std::string src_id = std::to_string(active_src->id);
+            tv::set_active_playlist(src_id.c_str(), active_src->name.c_str(), src_type);
+        }
+        else
+        {
+            tv::set_active_playlist(nullptr, nullptr, nullptr);
+        }
+    };
     for (;;)
     {
         ptv::crash::phase(ptv::crash::Phase::menu);
         ptv::Model &model = *owned_model;
+        sync_active_playlist(model);
         ptv::PlayRequest request;
         const auto resume = std::move(next_resume);
         const auto quality = next_quality;
@@ -1467,6 +1487,7 @@ int main()
             continue;
         }
 
+        sync_active_playlist(model);
         if (!model.viewing_tick(true))
         {
             const auto *reason = model.parental().viewing_reason(ptv::platform::unix_time());

@@ -34,8 +34,8 @@ constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.38";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.38 PS5";
+constexpr const char *kAppVersion = "1.0.40";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.40 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -95,6 +95,32 @@ std::string g_next_reason = "startup";
 std::string g_device_token;
 std::string g_live_state = "browsing";
 std::string g_active_source_type;
+std::string g_active_playlist_id;
+std::string g_active_playlist_name;
+
+std::string json_escape_small(const std::string &in, std::size_t max_len = 64)
+{
+    std::string out;
+    out.reserve(std::min(in.size(), max_len));
+    for (std::size_t i = 0; i < in.size() && out.size() < max_len; ++i)
+    {
+        const unsigned char c = static_cast<unsigned char>(in[i]);
+        if (c == '"' || c == '\\')
+        {
+            out.push_back('\\');
+            out.push_back(static_cast<char>(c));
+        }
+        else if (c >= 0x20 && c != 0x7f)
+        {
+            out.push_back(static_cast<char>(c));
+        }
+        else if (c == '\t' || c == '\r' || c == '\n')
+        {
+            out.push_back(' ');
+        }
+    }
+    return out;
+}
 
 std::string read_small_file(const std::string &path)
 {
@@ -1267,11 +1293,15 @@ void *heartbeat_worker(void *)
         std::string token;
         std::string state;
         std::string source_type;
+        std::string playlist_id;
+        std::string playlist_name;
         {
             const std::lock_guard<std::mutex> guard(g_lock);
             token = g_device_token;
             state = g_live_state.empty() ? "browsing" : g_live_state;
             source_type = g_active_source_type;
+            playlist_id = g_active_playlist_id;
+            playlist_name = g_active_playlist_name;
         }
         if (token.empty())
         {
@@ -1285,6 +1315,10 @@ void *heartbeat_worker(void *)
                                "\",\"platform\":\"ps5\",\"app_version\":\"" + kAppVersion + "\"";
             if (!source_type.empty())
                 body += ",\"source_type\":\"" + source_type + "\"";
+            if (!playlist_id.empty())
+                body += ",\"playlist_id\":\"" + json_escape_small(playlist_id) + "\"";
+            if (!playlist_name.empty())
+                body += ",\"playlist_name\":\"" + json_escape_small(playlist_name) + "\"";
             body += "}";
 
             CURL *easy = curl_easy_init();
@@ -1378,6 +1412,29 @@ void set_live_state(const char *state, const char *source_type)
         g_live_state = state;
     else
         g_live_state = "browsing";
+    if (source_type &&
+        (std::strcmp(source_type, "xtream") == 0 ||
+         std::strcmp(source_type, "m3u") == 0 ||
+         std::strcmp(source_type, "portal") == 0))
+    {
+        g_active_source_type = source_type;
+    }
+}
+
+void set_active_playlist(const char *playlist_id, const char *playlist_name,
+                         const char *source_type)
+{
+    const std::lock_guard<std::mutex> guard(g_lock);
+    if (playlist_id && playlist_id[0] != '\0')
+        g_active_playlist_id.assign(playlist_id, std::min(std::strlen(playlist_id), std::size_t{64}));
+    else
+        g_active_playlist_id.clear();
+
+    if (playlist_name && playlist_name[0] != '\0')
+        g_active_playlist_name.assign(playlist_name, std::min(std::strlen(playlist_name), std::size_t{64}));
+    else
+        g_active_playlist_name.clear();
+
     if (source_type &&
         (std::strcmp(source_type, "xtream") == 0 ||
          std::strcmp(source_type, "m3u") == 0 ||
