@@ -44,6 +44,8 @@ constexpr const char *kCarried[] = {
     "iptv-history-v1.bin",
     "prosperotv-playback-history.sqlite3",
     "prosperotv-library.sqlite3",
+    "license_seed.txt",
+    "license_cache.json",
 };
 constexpr std::size_t kCarriedLimit = 32u * 1024u * 1024u;
 

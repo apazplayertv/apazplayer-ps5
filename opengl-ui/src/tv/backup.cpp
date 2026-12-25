@@ -316,6 +316,44 @@ bool copy_legacy_settings(const std::string &from, const std::string &to, std::s
             return false;
         }
     }
+    // Preserve console license identity during local profile migration without
+    // adding these console-bound files to exportable backup archives (kNames).
+    static constexpr std::array kIdentityNames = {"license_seed.txt", "license_cache.json"};
+    for (const char *name : kIdentityNames)
+    {
+        bool src_exists = false;
+        bool dst_exists = false;
+        const auto src_path = from + '/' + name;
+        const auto dst_path = to + '/' + name;
+        if (!regular(src_path, kFileLimit, src_exists) || !src_exists)
+            continue;
+        if (!regular(dst_path, kFileLimit, dst_exists) || dst_exists)
+            continue;
+        const int fd = ::open(src_path.c_str(), O_RDONLY | O_NOFOLLOW);
+        auto *in = fd < 0 ? nullptr : fdopen(fd, "rb");
+        if (!in && fd >= 0)
+            ::close(fd);
+        if (!in)
+            continue;
+        File identity;
+        identity.present = true;
+        char buffer[4096];
+        std::size_t count = 0;
+        bool valid = true;
+        while ((count = std::fread(buffer, 1, sizeof(buffer), in)) != 0)
+        {
+            if (identity.data.size() + count > kFileLimit)
+            {
+                valid = false;
+                break;
+            }
+            identity.data.append(buffer, count);
+        }
+        valid &= std::ferror(in) == 0;
+        std::fclose(in);
+        if (valid)
+            (void)replace_file(dst_path, identity);
+    }
     error.clear();
     return true;
 }
