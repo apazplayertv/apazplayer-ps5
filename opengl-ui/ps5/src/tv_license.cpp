@@ -12,6 +12,7 @@
 #include <curl/curl.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
+#include <sqlite3.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -1001,15 +1002,218 @@ void sync_library_with_panel(const std::string &token);
     return nullptr;
 }
 
+std::string sha256_hex(const std::string &input)
+{
+    unsigned char digest[EVP_MAX_MD_SIZE];
+    unsigned int len = 0;
+    if (EVP_Digest(input.data(), input.size(), digest, &len, EVP_sha256(), nullptr) != 1)
+        return {};
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(len * 2);
+    for (unsigned int i = 0; i < len; ++i)
+    {
+        out.push_back(kHex[(digest[i] >> 4) & 0x0f]);
+        out.push_back(kHex[digest[i] & 0x0f]);
+    }
+    return out;
+}
+
+std::string trim_copy(std::string s)
+{
+    const auto is_ws = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    while (!s.empty() && is_ws(static_cast<unsigned char>(s.front())))
+        s.erase(s.begin());
+    while (!s.empty() && is_ws(static_cast<unsigned char>(s.back())))
+        s.pop_back();
+    return s;
+}
+
+std::string canonical_source_id_ps5(int kind, const std::string &url, const std::string &user,
+                                    const std::string &pass)
+{
+    if (kind == 2)
+    {
+        std::string server = trim_copy(url);
+        for (char &c : server)
+            c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c);
+        if (!server.empty() && server.back() != '/')
+            server.push_back('/');
+        return sha256_hex("apaz-src:xtream|" + server + "|" + trim_copy(user) + "|" + pass).substr(0, 32);
+    }
+    if (kind == 1)
+    {
+        const std::string clean = trim_copy(url);
+        if (!clean.empty())
+            return sha256_hex("apaz-src:m3u|" + clean).substr(0, 32);
+    }
+    return {};
+}
+
+bool extract_xtream_provider_id(const std::string &stream_url, std::string &out_kind,
+                                std::string &out_provider_id)
+{
+    if (stream_url.find("/movie/") != std::string::npos)
+        out_kind = "movies";
+    else if (stream_url.find("/series/") != std::string::npos)
+        out_kind = "series";
+    else
+        return false;
+
+    std::string tail = stream_url;
+    const auto q = tail.find_first_of("?#");
+    if (q != std::string::npos)
+        tail.resize(q);
+    const auto slash = tail.rfind('/');
+    if (slash == std::string::npos || slash + 1 >= tail.size())
+        return false;
+    std::string seg = tail.substr(slash + 1);
+    const auto dot = seg.rfind('.');
+    if (dot != std::string::npos)
+        seg.resize(dot);
+    if (seg.empty())
+        return false;
+    for (char c : seg)
+        if (c < '0' || c > '9')
+            return false;
+    out_provider_id = std::move(seg);
+    return true;
+}
+
+std::string ps5_json_escape(const std::string &s)
+{
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (unsigned char c : s)
+    {
+        if (c == '\\')
+            out += "\\\\";
+        else if (c == '"')
+            out += "\\\"";
+        else if (c == '\b')
+            out += "\\b";
+        else if (c == '\f')
+            out += "\\f";
+        else if (c == '\n')
+            out += "\\n";
+        else if (c == '\r')
+            out += "\\r";
+        else if (c == '\t')
+            out += "\\t";
+        else if (c < 0x20)
+        {
+            char buf[8];
+            std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+            out += buf;
+        }
+        else
+            out.push_back(static_cast<char>(c));
+    }
+    return out;
+}
+
+std::string build_ps5_library_snapshot()
+{
+    sqlite3 *db = nullptr;
+    if (sqlite3_open_v2(tv_data_file("prosperotv-library.sqlite3"), &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !db)
+    {
+        if (db)
+            sqlite3_close(db);
+        return {};
+    }
+
+    const char *sql =
+        "SELECT s.kind, s.url, s.username, s.password, r.updated, r.name, r.url, p.position, p.duration "
+        "FROM resume_items r "
+        "JOIN sources s ON s.id = r.source "
+        "JOIN playback_progress p ON p.channel = r.channel "
+        "WHERE p.position > 0 AND (p.duration = 0 OR p.position < p.duration) "
+        "ORDER BY r.updated DESC LIMIT 50;";
+
+    sqlite3_stmt *stmt = nullptr;
+    std::string hist = "[";
+    std::string pos = "{";
+    bool first_h = true;
+    bool first_p = true;
+    int count = 0;
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK && stmt)
+    {
+        const auto col_str = [stmt](int col) -> std::string {
+            const unsigned char *txt = sqlite3_column_text(stmt, col);
+            return txt ? reinterpret_cast<const char *>(txt) : "";
+        };
+        while (sqlite3_step(stmt) == SQLITE_ROW)
+        {
+            const int skind = sqlite3_column_int(stmt, 0);
+            const std::string surl = col_str(1);
+            const std::string suser = col_str(2);
+            const std::string spass = col_str(3);
+            const std::int64_t updated_raw = sqlite3_column_int64(stmt, 4);
+            const std::string name = col_str(5);
+            const std::string stream_url = col_str(6);
+            const double pos_sec = static_cast<double>(sqlite3_column_int64(stmt, 7)) / 1000000.0;
+            const double dur_sec = static_cast<double>(sqlite3_column_int64(stmt, 8)) / 1000000.0;
+            const std::int64_t updated_ms = updated_raw > 1000000000000LL ? updated_raw : updated_raw * 1000LL;
+
+            std::string media_kind;
+            std::string provider_id;
+            if (!extract_xtream_provider_id(stream_url, media_kind, provider_id))
+                continue;
+            const std::string canon_src = canonical_source_id_ps5(skind, surl, suser, spass);
+            if (canon_src.size() != 32)
+                continue;
+            std::string id_in = canon_src;
+            id_in.push_back('\0');
+            id_in += media_kind;
+            id_in.push_back('\0');
+            id_in += provider_id;
+            const std::string item_id = sha256_hex(id_in).substr(0, 24);
+            if (item_id.size() != 24)
+                continue;
+
+            char num_buf[128];
+            std::snprintf(num_buf, sizeof(num_buf), "%.2f", pos_sec);
+            const std::string pos_str(num_buf);
+            std::snprintf(num_buf, sizeof(num_buf), "%.2f", dur_sec);
+            const std::string dur_str(num_buf);
+
+            if (!first_h)
+                hist.push_back(',');
+            first_h = false;
+            hist += "{\"source\":\"" + canon_src + "\",\"kind\":\"" + media_kind +
+                    "\",\"id\":\"" + item_id + "\",\"title\":\"" + ps5_json_escape(name) +
+                    "\",\"name\":\"" + ps5_json_escape(name) + "\",\"position\":" + pos_str +
+                    ",\"duration\":" + dur_str + ",\"completed\":false,\"at\":" +
+                    std::to_string(updated_ms) + "}";
+
+            if (!first_p)
+                pos.push_back(',');
+            first_p = false;
+            pos += "\"apaz-position:" + canon_src + ":" + media_kind + ":" + item_id +
+                   ":\":{\"position\":" + std::to_string(static_cast<long long>(pos_sec)) +
+                   ",\"updated_at\":" + std::to_string(updated_ms) + "}";
+            ++count;
+        }
+        sqlite3_finalize(stmt);
+    }
+    sqlite3_close(db);
+
+    if (count == 0)
+        return {};
+    hist.push_back(']');
+    pos.push_back('}');
+    return "{\"watch_history\":" + hist + ",\"resume_positions\":" + pos + "}";
+}
+
 void sync_library_with_panel(const std::string &token)
 {
     if (token.empty())
         return;
 
     const std::string cache_path = tv_data_file("library_sync_cache.json");
-    const std::string local_payload = read_small_file(cache_path);
-    const bool has_local_push = !local_payload.empty() && local_payload[0] == '{' &&
-                                local_payload.find("\"synced\":false") == std::string::npos;
+    const std::string snapshot = build_ps5_library_snapshot();
+    const bool has_local_push = !snapshot.empty();
 
     CURL *easy = curl_easy_init();
     if (!easy)
@@ -1028,8 +1232,8 @@ void sync_library_with_panel(const std::string &token)
     {
         headers = curl_slist_append(headers, "Content-Type: application/json");
         curl_easy_setopt(easy, CURLOPT_POST, 1L);
-        curl_easy_setopt(easy, CURLOPT_POSTFIELDS, local_payload.c_str());
-        curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(local_payload.size()));
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDS, snapshot.c_str());
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(snapshot.size()));
     }
     curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
