@@ -36,8 +36,8 @@ constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.44";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.44 PS5";
+constexpr const char *kAppVersion = "1.0.45";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.45 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -1199,7 +1199,7 @@ std::string build_ps5_library_snapshot()
     }
 
     const char *sql =
-        "SELECT s.kind, s.url, s.username, s.password, r.updated, r.name, r.url, p.position, p.duration "
+        "SELECT s.kind, s.url, s.username, s.password, r.updated, r.name, r.url, p.position, p.duration, r.logo "
         "FROM resume_items r "
         "JOIN sources s ON s.id = r.source "
         "JOIN playback_progress p ON p.channel = r.channel "
@@ -1229,6 +1229,7 @@ std::string build_ps5_library_snapshot()
             const std::string stream_url = col_str(stmt, 6);
             const double pos_sec = static_cast<double>(sqlite3_column_int64(stmt, 7)) / 1000000.0;
             const double dur_sec = static_cast<double>(sqlite3_column_int64(stmt, 8)) / 1000000.0;
+            const std::string logo = col_str(stmt, 9);
             const std::int64_t updated_ms = updated_raw > 1000000000000LL ? updated_raw : updated_raw * 1000LL;
 
             std::string media_kind;
@@ -1260,7 +1261,10 @@ std::string build_ps5_library_snapshot()
                     "\",\"id\":\"" + item_id + "\",\"title\":\"" + ps5_json_escape(name) +
                     "\",\"name\":\"" + ps5_json_escape(name) + "\",\"position\":" + pos_str +
                     ",\"duration\":" + dur_str + ",\"completed\":false,\"at\":" +
-                    std::to_string(updated_ms) + "}";
+                    std::to_string(updated_ms);
+            if (!logo.empty() && (logo.starts_with("http://") || logo.starts_with("https://")))
+                hist += ",\"posterUrl\":\"" + ps5_json_escape(logo) + "\"";
+            hist.push_back('}');
 
             if (!first_p)
                 pos.push_back(',');
