@@ -593,11 +593,12 @@ int Model::apply_cloud_library_sync(const std::string &json)
             return ReadArray(val, [&](JsonReader *entry) {
                 if (entry->Peek() != '{')
                     return entry->SkipValue();
-                std::string src, kind, id;
+                std::string src, kind, id, deleted_s;
                 (void)ReadObject(entry, [&](const std::string &k, JsonReader *v) {
                     if (k == "source") return v->StringOrScalar(&src, 64);
                     if (k == "kind") return v->StringOrScalar(&kind, 32);
                     if (k == "id") return v->StringOrScalar(&id, 64);
+                    if (k == "deleted") return v->StringOrScalar(&deleted_s, 16);
                     return v->SkipValue();
                 });
                 if (src != canon_src || (kind != "movies" && kind != "series") || id.empty())
@@ -610,6 +611,19 @@ int Model::apply_cloud_library_sync(const std::string &json)
                 const auto &lib = mkind == 0 ? search_movies_ : search_shows_;
                 const auto row = lib.catalog()[it->second];
                 const std::string fkey = std::to_string(mkind) + ":" + std::string(row.id);
+                if (deleted_s == "true")
+                {
+                    if (existing_favs.contains(fkey))
+                    {
+                        if (library_.save_media_favorite(fp, {mkind, std::string(row.id), std::string(row.name),
+                                                              std::string(row.group_title), std::string(row.tvg_logo)}, false))
+                        {
+                            existing_favs.erase(fkey);
+                            ++applied;
+                        }
+                    }
+                    return true;
+                }
                 if (existing_favs.contains(fkey))
                     return true;
                 if (library_.save_media_favorite(fp, {mkind, std::string(row.id), std::string(row.name),
@@ -626,10 +640,11 @@ int Model::apply_cloud_library_sync(const std::string &json)
             return ReadArray(val, [&](JsonReader *entry) {
                 if (entry->Peek() != '{')
                     return entry->SkipValue();
-                std::string src, id;
+                std::string src, id, deleted_s;
                 (void)ReadObject(entry, [&](const std::string &k, JsonReader *v) {
                     if (k == "source") return v->StringOrScalar(&src, 64);
                     if (k == "id") return v->StringOrScalar(&id, 64);
+                    if (k == "deleted") return v->StringOrScalar(&deleted_s, 16);
                     return v->SkipValue();
                 });
                 if (src != canon_src || id.empty())
@@ -638,6 +653,17 @@ int Model::apply_cloud_library_sync(const std::string &json)
                 if (it == live_map.end())
                     return true;
                 const std::string cid(catalog_[it->second].id);
+                if (deleted_s == "true")
+                {
+                    if (existing_live_favs.contains(cid))
+                    {
+                        std::erase(user_.favorite_ids, cid);
+                        existing_live_favs.erase(cid);
+                        user_changed = true;
+                        ++applied;
+                    }
+                    return true;
+                }
                 if (!existing_live_favs.contains(cid))
                 {
                     user_.favorite_ids.push_back(cid);
