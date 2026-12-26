@@ -533,6 +533,22 @@ int Model::apply_cloud_library_sync(const std::string &json)
     bool user_changed = false;
     bool synced_ok = false;
 
+    const auto clear_vod_progress = [&](const std::string &kind, const std::string &item_id) -> bool {
+        const bool is_movie = (kind == "movies");
+        const auto &map = is_movie ? movie_map : show_map;
+        const auto it = map.find(item_id);
+        if (it == map.end())
+            return false;
+        const auto &lib = is_movie ? search_movies_ : search_shows_;
+        const auto row = lib.catalog()[it->second];
+        if (library_.save_playback_progress(row.id, 0, 0))
+        {
+            ++applied;
+            return true;
+        }
+        return false;
+    };
+
     const auto apply_vod_progress = [&](const std::string &kind, const std::string &item_id,
                                         double pos_sec, double dur_sec, std::int64_t updated_ms) -> bool {
         if (pos_sec <= 0.0)
@@ -637,7 +653,7 @@ int Model::apply_cloud_library_sync(const std::string &json)
             return ReadArray(val, [&](JsonReader *entry) {
                 if (entry->Peek() != '{')
                     return entry->SkipValue();
-                std::string src, kind, id, pos_s, dur_s, at_s, completed_s;
+                std::string src, kind, id, pos_s, dur_s, at_s, completed_s, deleted_s;
                 (void)ReadObject(entry, [&](const std::string &k, JsonReader *v) {
                     if (k == "source") return v->StringOrScalar(&src, 64);
                     if (k == "kind") return v->StringOrScalar(&kind, 32);
@@ -646,6 +662,7 @@ int Model::apply_cloud_library_sync(const std::string &json)
                     if (k == "duration") return v->StringOrScalar(&dur_s, 32);
                     if (k == "at") return v->StringOrScalar(&at_s, 32);
                     if (k == "completed") return v->StringOrScalar(&completed_s, 16);
+                    if (k == "deleted") return v->StringOrScalar(&deleted_s, 16);
                     return v->SkipValue();
                 });
                 if (src != canon_src || id.empty())
@@ -666,12 +683,19 @@ int Model::apply_cloud_library_sync(const std::string &json)
                     }
                     return true;
                 }
-                if ((kind == "movies" || kind == "series") && completed_s != "true")
+                if (kind == "movies" || kind == "series")
                 {
-                    const double pos_sec = sync_to_double(pos_s);
-                    const double dur_sec = sync_to_double(dur_s);
-                    const std::int64_t at_ms = static_cast<std::int64_t>(sync_to_double(at_s));
-                    (void)apply_vod_progress(kind, id, pos_sec, dur_sec, at_ms);
+                    if (deleted_s == "true" || completed_s == "true")
+                    {
+                        (void)clear_vod_progress(kind, id);
+                    }
+                    else
+                    {
+                        const double pos_sec = sync_to_double(pos_s);
+                        const double dur_sec = sync_to_double(dur_s);
+                        const std::int64_t at_ms = static_cast<std::int64_t>(sync_to_double(at_s));
+                        (void)apply_vod_progress(kind, id, pos_sec, dur_sec, at_ms);
+                    }
                 }
                 return true;
             });
