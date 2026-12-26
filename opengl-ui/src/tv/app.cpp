@@ -1540,6 +1540,11 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
                                     6.0f);
             }
         }
+        std::string library_sync_json;
+        if (license_.usable && !model.refreshing() && platform::license_take_library_sync(&library_sync_json))
+        {
+            (void)model.apply_cloud_library_sync(library_sync_json);
+        }
     }
 
     platform::UpdateOffer offer;

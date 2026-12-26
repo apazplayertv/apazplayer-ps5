@@ -132,6 +132,7 @@ struct RemotePlaylist
 };
 bool license_poll(LicenseState *state);
 bool license_take_playlists(std::vector<RemotePlaylist> *out);
+bool license_take_library_sync(std::string *out);
 void license_refresh();
 void license_dismiss_welcome();
 

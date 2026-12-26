@@ -338,12 +338,15 @@ class Model
     std::array<std::vector<HomeItem>, 3> home_items() const;
     void enable_cinema(bool enabled);
     std::array<std::vector<HomeItem>, 3> cinema_items() const;
+    std::vector<HomeItem> cinema_recent_movies() const;
+    std::vector<HomeItem> cinema_recent_live() const;
     bool play_cinema(const HomeItem &item);
     void request_cinema_details(const HomeItem &item);
     HomeItem describe_cinema(HomeItem item) const;
     std::array<std::vector<HomeItem>,3> cinema_saved_items() const;
     bool toggle_cinema_favorite(const HomeItem &item);
     bool toggle_vod_favorite(unsigned index);
+    int apply_cloud_library_sync(const std::string &json);
     struct CinemaCategory
     {
         std::string name;

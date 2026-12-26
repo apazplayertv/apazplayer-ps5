@@ -5,6 +5,7 @@
 #include "tv/i18n.hpp"
 #include "tv/platform.hpp"
 #include <algorithm>
+#include <unordered_set>
 namespace ptv
 {
 namespace
@@ -114,10 +115,13 @@ void HomeScreen::update()
     const bool source_changed=source_!=model.selected_source_id();
     revision_=model.revision();cinema_revision_=model.search_revision();day_=day;source_=model.selected_source_id();
     auto discoveries=model.cinema_items(); saved_=model.cinema_saved_items();
+    auto recent_movies=model.cinema_recent_movies();
+    auto recent_live=model.cinema_recent_live();
     featured_.clear();
-    for(unsigned at=0;at<6&&featured_.size()<6;++at)
-        for(unsigned kind=0;kind<2&&featured_.size()<6;++kind)
-            if(at<discoveries[kind].size())featured_.push_back(discoveries[kind][at]);
+    // Match Windows hero: up to 3 featured movies (preferring newest additions) + 2 series.
+    const auto &hero_movies=recent_movies.empty()?discoveries[0]:recent_movies;
+    for(unsigned at=0;at<3&&at<hero_movies.size();++at)featured_.push_back(hero_movies[at]);
+    for(unsigned at=0;at<2&&at<discoveries[1].size();++at)featured_.push_back(discoveries[1][at]);
     if(featured_.empty()&&!discoveries[2].empty())featured_.push_back(discoveries[2][0]);
     hero_=0;for(unsigned i=0;i<featured_.size();++i)if(featured_[i].id==previous)hero_=int(i);
     if(previous.empty())carousel_at_=shared_.clock;
@@ -125,10 +129,23 @@ void HomeScreen::update()
     shelves_.clear();auto resumes=model.home_items()[0];
     std::erase_if(resumes,[](const auto &item){return !item.on_demand;});
     if(!resumes.empty())shelves_.push_back({tr("Reprendre la lecture"),std::move(resumes),-1});
+    if(!recent_movies.empty())shelves_.push_back({tr("Nouveautés"),std::move(recent_movies),0});
+    if(!recent_live.empty())shelves_.push_back({tr("Chaînes récemment regardées"),std::move(recent_live),2});
     if(!discoveries[0].empty())shelves_.push_back({tr("Des films pour votre soirée"),std::move(discoveries[0]),0});
     if(!discoveries[1].empty())shelves_.push_back({tr("Votre prochaine série"),std::move(discoveries[1]),1});
-    if(!saved_[2].empty())discoveries[2]=saved_[2];
-    if(!discoveries[2].empty())shelves_.push_back({tr("Votre télévision, en direct"),std::move(discoveries[2]),2});
+    std::vector<Model::HomeItem> my_list;
+    for(int kind=0;kind<2;++kind)my_list.insert(my_list.end(),saved_[kind].begin(),saved_[kind].end());
+    if(!my_list.empty())shelves_.push_back({tr("Ma liste"),std::move(my_list),5});
+    // Live TV shelf: favorites first, then recently/most watched channels (never drop watched channels).
+    std::vector<Model::HomeItem> live_shelf;
+    std::unordered_set<std::string> live_seen;
+    const auto push_live_shelf=[&](const Model::HomeItem &it){
+        if(live_shelf.size()>=12||!live_seen.insert(it.id).second)return;
+        live_shelf.push_back(it);
+    };
+    for(const auto &it:saved_[2])push_live_shelf(it);
+    for(const auto &it:discoveries[2])push_live_shelf(it);
+    if(!live_shelf.empty())shelves_.push_back({tr("Votre télévision, en direct"),std::move(live_shelf),2});
     focus_.resize(shelves_.size());top_.resize(shelves_.size());
     for(unsigned i=0;i<shelves_.size();++i)
     {

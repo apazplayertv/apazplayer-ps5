@@ -6,6 +6,8 @@
 #include "tv/i18n.hpp"
 #include "tv/library.hpp"
 #include "tv/platform.hpp"
+#include "iptv_source_state.h"
+#include "iptv_xtream.h"
 #include "tv_paths.h"
 #include "update_kit/console_curl.h"
 
@@ -34,8 +36,8 @@ constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.41";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.41 PS5";
+constexpr const char *kAppVersion = "1.0.42";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.42 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -54,6 +56,7 @@ std::mutex g_lock;
 ptv::platform::LicenseState g_state;
 ptv::platform::NetworkState g_network_state;
 std::vector<ptv::platform::RemotePlaylist> g_pending_playlists;
+std::string g_pending_library_sync;
 
 void record_network_sample(CURL *easy, CURLcode rc, long http_code)
 {
@@ -88,6 +91,7 @@ void record_network_sample(CURL *easy, CURLcode rc, long http_code)
     g_network_state = net;
 }
 bool g_playlists_ready = false;
+bool g_library_sync_ready = false;
 bool g_started = false;
 bool g_worker_busy = false;
 bool g_heartbeat_started = false;
@@ -1138,6 +1142,20 @@ std::string ps5_json_escape(const std::string &s)
     return out;
 }
 
+bool extract_vod_fav_provider_id(const std::string &id, std::string &out_provider_id)
+{
+    if (id.compare(0, 4, "vod:") != 0)
+        return false;
+    const auto p1 = id.find(':', 4);
+    if (p1 == std::string::npos)
+        return false;
+    const auto p2 = id.find(':', p1 + 1);
+    if (p2 == std::string::npos || p2 + 1 >= id.size())
+        return false;
+    out_provider_id = id.substr(p2 + 1);
+    return !out_provider_id.empty();
+}
+
 std::string build_ps5_library_snapshot()
 {
     sqlite3 *db = nullptr;
@@ -1146,6 +1164,38 @@ std::string build_ps5_library_snapshot()
         if (db)
             sqlite3_close(db);
         return {};
+    }
+
+    const auto col_str = [](sqlite3_stmt *s, int col) -> std::string {
+        const unsigned char *txt = sqlite3_column_text(s, col);
+        return txt ? reinterpret_cast<const char *>(txt) : "";
+    };
+
+    // Map PS5 numeric source fingerprint -> canonical 32-hex ApazPlayer source id
+    std::map<std::string, std::string> fp_to_canon;
+    {
+        sqlite3_stmt *sstmt = nullptr;
+        if (sqlite3_prepare_v2(db, "SELECT kind, url, username, password FROM sources;", -1, &sstmt, nullptr) == SQLITE_OK && sstmt)
+        {
+            while (sqlite3_step(sstmt) == SQLITE_ROW)
+            {
+                const int skind = sqlite3_column_int(sstmt, 0);
+                const std::string surl = col_str(sstmt, 1);
+                const std::string suser = col_str(sstmt, 2);
+                const std::string spass = col_str(sstmt, 3);
+                const std::string canon = canonical_source_id_ps5(skind, surl, suser, spass);
+                if (canon.size() != 32)
+                    continue;
+                std::uint64_t fp = 0;
+                if (skind == 2)
+                    fp = iptv::XtreamSourceId({surl, suser, spass});
+                else if (skind == 1)
+                    fp = iptv::CustomSourceId(surl);
+                if (fp != 0)
+                    fp_to_canon[std::to_string(fp)] = canon;
+            }
+            sqlite3_finalize(sstmt);
+        }
     }
 
     const char *sql =
@@ -1159,25 +1209,24 @@ std::string build_ps5_library_snapshot()
     sqlite3_stmt *stmt = nullptr;
     std::string hist = "[";
     std::string pos = "{";
+    std::string my_list = "[";
     bool first_h = true;
     bool first_p = true;
+    bool first_m = true;
     int count = 0;
+    int fav_count = 0;
 
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK && stmt)
     {
-        const auto col_str = [stmt](int col) -> std::string {
-            const unsigned char *txt = sqlite3_column_text(stmt, col);
-            return txt ? reinterpret_cast<const char *>(txt) : "";
-        };
         while (sqlite3_step(stmt) == SQLITE_ROW)
         {
             const int skind = sqlite3_column_int(stmt, 0);
-            const std::string surl = col_str(1);
-            const std::string suser = col_str(2);
-            const std::string spass = col_str(3);
+            const std::string surl = col_str(stmt, 1);
+            const std::string suser = col_str(stmt, 2);
+            const std::string spass = col_str(stmt, 3);
             const std::int64_t updated_raw = sqlite3_column_int64(stmt, 4);
-            const std::string name = col_str(5);
-            const std::string stream_url = col_str(6);
+            const std::string name = col_str(stmt, 5);
+            const std::string stream_url = col_str(stmt, 6);
             const double pos_sec = static_cast<double>(sqlite3_column_int64(stmt, 7)) / 1000000.0;
             const double dur_sec = static_cast<double>(sqlite3_column_int64(stmt, 8)) / 1000000.0;
             const std::int64_t updated_ms = updated_raw > 1000000000000LL ? updated_raw : updated_raw * 1000LL;
@@ -1218,18 +1267,87 @@ std::string build_ps5_library_snapshot()
             first_p = false;
             pos += "\"apaz-position:" + canon_src + ":" + media_kind + ":" + item_id +
                    ":\":{\"position\":" + std::to_string(static_cast<long long>(pos_sec)) +
+                   ",\"duration\":" + std::to_string(static_cast<long long>(dur_sec)) +
                    ",\"updated_at\":" + std::to_string(updated_ms) + "}";
             ++count;
         }
         sqlite3_finalize(stmt);
     }
+
+    // Export My List (movies & series favorites) from apaz_media_favorites
+    if (!fp_to_canon.empty())
+    {
+        sqlite3_stmt *mstmt = nullptr;
+        const char *msql =
+            "SELECT source, kind, id, title, detail, logo FROM apaz_media_favorites ORDER BY rowid DESC LIMIT 100;";
+        if (sqlite3_prepare_v2(db, msql, -1, &mstmt, nullptr) == SQLITE_OK && mstmt)
+        {
+            while (sqlite3_step(mstmt) == SQLITE_ROW)
+            {
+                const std::string src_fp = col_str(mstmt, 0);
+                const auto it = fp_to_canon.find(src_fp);
+                if (it == fp_to_canon.end())
+                    continue;
+                const int mkind = sqlite3_column_int(mstmt, 1);
+                if (mkind != 0 && mkind != 1)
+                    continue;
+                const std::string media_kind = mkind == 0 ? "movies" : "series";
+                const std::string raw_id = col_str(mstmt, 2);
+                std::string provider_id;
+                if (!extract_vod_fav_provider_id(raw_id, provider_id))
+                    continue;
+                const std::string &canon_src = it->second;
+                std::string id_in = canon_src;
+                id_in.push_back('\0');
+                id_in += media_kind;
+                id_in.push_back('\0');
+                id_in += provider_id;
+                const std::string item_id = sha256_hex(id_in).substr(0, 24);
+                if (item_id.size() != 24)
+                    continue;
+
+                const std::string title = col_str(mstmt, 3);
+                const std::string detail = col_str(mstmt, 4);
+                const std::string logo = col_str(mstmt, 5);
+
+                if (!first_m)
+                    my_list.push_back(',');
+                first_m = false;
+                my_list += "{\"source\":\"" + canon_src + "\",\"kind\":\"" + media_kind +
+                           "\",\"id\":\"" + item_id + "\",\"name\":\"" + ps5_json_escape(title) +
+                           "\",\"title\":\"" + ps5_json_escape(title) + "\",\"category\":\"" +
+                           ps5_json_escape(detail) + "\"";
+                if (!logo.empty())
+                    my_list += ",\"posterUrl\":\"" + ps5_json_escape(logo) + "\"";
+                my_list.push_back('}');
+                ++fav_count;
+            }
+            sqlite3_finalize(mstmt);
+        }
+    }
+
     sqlite3_close(db);
 
-    if (count == 0)
+    if (count == 0 && fav_count == 0)
         return {};
     hist.push_back(']');
     pos.push_back('}');
-    return "{\"watch_history\":" + hist + ",\"resume_positions\":" + pos + "}";
+    my_list.push_back(']');
+    std::string out = "{";
+    bool need_comma = false;
+    if (count > 0)
+    {
+        out += "\"watch_history\":" + hist + ",\"resume_positions\":" + pos;
+        need_comma = true;
+    }
+    if (fav_count > 0)
+    {
+        if (need_comma)
+            out.push_back(',');
+        out += "\"my_list\":" + my_list;
+    }
+    out.push_back('}');
+    return out;
 }
 
 void sync_library_with_panel(const std::string &token)
@@ -1280,6 +1398,9 @@ void sync_library_with_panel(const std::string &token)
         response.find("\"synced\":true") != std::string::npos)
     {
         write_small_file(cache_path, response);
+        const std::lock_guard<std::mutex> guard(g_lock);
+        g_pending_library_sync = std::move(response);
+        g_library_sync_ready = true;
     }
 }
 
@@ -1350,8 +1471,9 @@ void *heartbeat_worker(void *)
                 curl_slist_free_all(headers);
                 curl_easy_cleanup(easy);
             }
-            if ((tick++ % 2u) == 1u)
-                sync_library_with_panel(token);
+            // Sync library immediately on first tick (after 8s) and on every 60s heartbeat thereafter.
+            sync_library_with_panel(token);
+            (void)tick;
         }
         sleep(60);
     }
@@ -1472,6 +1594,18 @@ bool license_take_playlists(std::vector<RemotePlaylist> *out)
         *out = std::move(g_pending_playlists);
     g_pending_playlists.clear();
     g_playlists_ready = false;
+    return true;
+}
+
+bool license_take_library_sync(std::string *out)
+{
+    const std::lock_guard<std::mutex> guard(g_lock);
+    if (!g_library_sync_ready)
+        return false;
+    if (out)
+        *out = std::move(g_pending_library_sync);
+    g_pending_library_sync.clear();
+    g_library_sync_ready = false;
     return true;
 }
 
