@@ -533,20 +533,39 @@ int Model::apply_cloud_library_sync(const std::string &json)
     bool user_changed = false;
     bool synced_ok = false;
 
-    const auto clear_vod_progress = [&](const std::string &kind, const std::string &item_id) -> bool {
+    const auto clear_vod_progress = [&](const std::string &kind, const std::string &item_id,
+                                        const std::string &entry_name) -> bool {
+        bool cleared = false;
         const bool is_movie = (kind == "movies");
         const auto &map = is_movie ? movie_map : show_map;
         const auto it = map.find(item_id);
-        if (it == map.end())
-            return false;
-        const auto &lib = is_movie ? search_movies_ : search_shows_;
-        const auto row = lib.catalog()[it->second];
-        if (library_.save_playback_progress(row.id, 0, 0))
+        if (it != map.end())
         {
-            ++applied;
-            return true;
+            const auto &lib = is_movie ? search_movies_ : search_shows_;
+            const auto row = lib.catalog()[it->second];
+            if (library_.save_playback_progress(row.id, 0, 0))
+            {
+                ++applied;
+                cleared = true;
+            }
         }
-        return false;
+        // Fallback for series episodes (whose watch_history id is the episode id, not the series id)
+        // or items matched by exact title in the local resume_items table.
+        if (!entry_name.empty())
+        {
+            for (const auto &res : library_.unfinished_vod(selected_source_id_, fp))
+            {
+                if (res.channel.name == entry_name)
+                {
+                    if (library_.save_playback_progress(res.channel.id, 0, 0))
+                    {
+                        ++applied;
+                        cleared = true;
+                    }
+                }
+            }
+        }
+        return cleared;
     };
 
     const auto apply_vod_progress = [&](const std::string &kind, const std::string &item_id,
@@ -679,11 +698,13 @@ int Model::apply_cloud_library_sync(const std::string &json)
             return ReadArray(val, [&](JsonReader *entry) {
                 if (entry->Peek() != '{')
                     return entry->SkipValue();
-                std::string src, kind, id, pos_s, dur_s, at_s, completed_s, deleted_s;
+                std::string src, kind, id, name_s, title_s, pos_s, dur_s, at_s, completed_s, deleted_s;
                 (void)ReadObject(entry, [&](const std::string &k, JsonReader *v) {
                     if (k == "source") return v->StringOrScalar(&src, 64);
                     if (k == "kind") return v->StringOrScalar(&kind, 32);
                     if (k == "id") return v->StringOrScalar(&id, 64);
+                    if (k == "name") return v->StringOrScalar(&name_s, 256);
+                    if (k == "title") return v->StringOrScalar(&title_s, 256);
                     if (k == "position") return v->StringOrScalar(&pos_s, 32);
                     if (k == "duration") return v->StringOrScalar(&dur_s, 32);
                     if (k == "at") return v->StringOrScalar(&at_s, 32);
@@ -713,7 +734,7 @@ int Model::apply_cloud_library_sync(const std::string &json)
                 {
                     if (deleted_s == "true" || completed_s == "true")
                     {
-                        (void)clear_vod_progress(kind, id);
+                        (void)clear_vod_progress(kind, id, !name_s.empty() ? name_s : title_s);
                     }
                     else
                     {
