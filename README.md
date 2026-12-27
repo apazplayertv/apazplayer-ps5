@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.46`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.47`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.46` (`contentVersion: 01.000.046`) |
+| Version actuelle | `1.0.47` (`contentVersion: 01.000.047`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -26,7 +26,8 @@
 ## Fonctionnalités
 
 - **Interface 4K OpenGL pensée pour la DualSense** : navigation rapide au D-Pad, L2/R2, recherche instantanée, favoris et reprise de lecture.
-- **Décodage matériel PS5 natif & HDR** : H.264, HEVC (H.265) et VP9 jusqu'en 4K, avec bascule HDR native (`VideoOut`) et repli automatique en tone mapping SDR si le téléviseur ne prend pas le mode HDR en charge.
+- **Décodage matériel PS5 natif & HDR** : H.264, HEVC (H.265) et VP9 jusqu'en 4K, avec HDR10/HLG natif (`VideoOut`), conversion GPU Dolby Vision Profile 5 et repli automatique en tone mapping SDR si le téléviseur ne prend pas le mode HDR en charge.
+- **Indicateur de mise à jour discret intégré** : pastille non intrusive dans les Paramètres vérifiant automatiquement la dernière version disponible via `apazplayer.com` (fonctionne aussi pour les installations hors ProsperoStore).
 - **1 an d'accès complet offert sur PS5 & QR Code 1-scan** : adresse MAC, Device Key et QR Code scannable affichés directement sur la TV pour envoyer vos playlists M3U/Xtream depuis votre téléphone via [panel.apazplayer.com](https://panel.apazplayer.com) (sans taper à la manette).
 - **Sources M3U / M3U8 & Xtream Codes** : TV en direct 2 panneaux avec déduplication, Films & Séries (grille 2 panneaux avec barre de catégories épinglables/masquables), guide EPG, rattrapage (catch-up), contrôle parental +18 et Multiview.
 - **11 langues intégrées** : Français, English, Español, Português, Deutsch, Italiano, Nederlands, العربية (RTL complet), 日本語, 中文 et Русский.

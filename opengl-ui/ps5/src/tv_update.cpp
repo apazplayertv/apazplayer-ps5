@@ -20,8 +20,11 @@
 #include "tv_paths.h"
 #include "tv_storage.hpp"
 #include "tv_update_paths.h"
+#include "update_kit/console_curl.h"
 #include "update_kit/self_update.h"
 #include "update_kit/update_check.h"
+
+#include <curl/curl.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -119,39 +122,119 @@ bool test_offer(self_update_offer *out)
     return true;
 }
 
+constexpr const char *kApazLatestUrl = "https://apazplayer.com/api/latest";
+constexpr std::size_t kMaxLatestBytes = 64u * 1024u;
+
+std::size_t write_latest_cb(char *ptr, std::size_t size, std::size_t nmemb, void *userdata)
+{
+    auto *out = static_cast<std::string *>(userdata);
+    const std::size_t bytes = size * nmemb;
+    if (out == nullptr || out->size() + bytes > kMaxLatestBytes)
+        return 0;
+    out->append(ptr, bytes);
+    return bytes;
+}
+
+bool parse_semver(const char *text, int *major, int *minor, int *patch)
+{
+    if (text == nullptr || text[0] == '\0')
+        return false;
+    if (*text == 'v' || *text == 'V')
+        ++text;
+    return std::sscanf(text, "%d.%d.%d", major, minor, patch) == 3;
+}
+
+bool is_semver_newer(const char *candidate, const char *installed)
+{
+    int cmaj = 0, cmin = 0, cpat = 0;
+    int imaj = 0, imin = 0, ipat = 0;
+    if (!parse_semver(candidate, &cmaj, &cmin, &cpat) ||
+        !parse_semver(installed, &imaj, &imin, &ipat))
+        return false;
+    if (cmaj != imaj)
+        return cmaj > imaj;
+    if (cmin != imin)
+        return cmin > imin;
+    return cpat > ipat;
+}
+
+bool extract_ps5_version(const std::string &json, std::string *out_version)
+{
+    const std::size_t ps5_pos = json.find("\"ps5\"");
+    if (ps5_pos == std::string::npos)
+        return false;
+    const std::size_t ver_pos = json.find("\"version\"", ps5_pos);
+    if (ver_pos == std::string::npos || ver_pos > ps5_pos + 512)
+        return false;
+    const std::size_t colon = json.find(':', ver_pos + 9);
+    if (colon == std::string::npos)
+        return false;
+    const std::size_t q1 = json.find('"', colon + 1);
+    if (q1 == std::string::npos)
+        return false;
+    const std::size_t q2 = json.find('"', q1 + 1);
+    if (q2 == std::string::npos || q2 <= q1 + 1 || q2 - q1 > 32)
+        return false;
+    *out_version = json.substr(q1 + 1, q2 - q1 - 1);
+    return true;
+}
+
 void *check(void *)
 {
     self_update_offer result{};
     self_update_check_result state = SELF_UPDATE_UNKNOWN;
-    // A test build can ask as another title and version (dev/update-as.txt:
-    // "PPSA99003 01.000.000"), since the test title is not in the catalog.
-    // That release is another app's: it is only announced.
-    std::string as[1];
-    char title[10] = {};
-    char installed[12] = {};
-    if (TV_DEV_SCRIPTS != 0 && read_lines(tv::storage::app_file("dev/update-as.txt"), as, 1) &&
-        std::sscanf(as[0].c_str(), "%9s %11s", title, installed) == 2)
+    if (test_offer(&result))
     {
-        state = self_update_check(self_update_console(), title, installed, &result);
-        if (state == SELF_UPDATE_AVAILABLE)
-            state = SELF_UPDATE_NOT_INSTALLABLE;
+        log("[TV] update check: dev/update-offer.txt replaces the API answer");
+        state = SELF_UPDATE_NOT_INSTALLABLE;
     }
     else
     {
-        state = self_update_check_self(&result);
+        char title[10] = {};
+        char installed[16] = {};
+        if (update_check_read_param(tv_self_update_path(1), title, installed))
+        {
+            std::snprintf(result.title, sizeof(result.title), "%s", title);
+            std::snprintf(result.installed, sizeof(result.installed), "%s", installed);
+
+            std::string body;
+            CURL *easy = curl_easy_init();
+            if (easy != nullptr)
+            {
+                console_curl_setup(easy);
+                curl_easy_setopt(easy, CURLOPT_URL, kApazLatestUrl);
+                curl_easy_setopt(easy, CURLOPT_USERAGENT, "ApazPlayer-PS5-UpdateCheck");
+                curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, write_latest_cb);
+                curl_easy_setopt(easy, CURLOPT_WRITEDATA, &body);
+                curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 5L);
+                curl_easy_setopt(easy, CURLOPT_TIMEOUT, 10L);
+                curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, 1L);
+                long http_code = 0;
+                const CURLcode rc = curl_easy_perform(easy);
+                if (rc == CURLE_OK)
+                    curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &http_code);
+                curl_easy_cleanup(easy);
+
+                std::string latest_version;
+                if (rc == CURLE_OK && http_code == 200 &&
+                    extract_ps5_version(body, &latest_version))
+                {
+                    std::snprintf(result.name, sizeof(result.name), "ApazPlayer");
+                    std::snprintf(result.available, sizeof(result.available), "%s",
+                                  latest_version.c_str());
+                    std::snprintf(result.version, sizeof(result.version), "%s",
+                                  latest_version.c_str());
+                    state = is_semver_newer(latest_version.c_str(), installed)
+                                ? SELF_UPDATE_NOT_INSTALLABLE
+                                : SELF_UPDATE_UP_TO_DATE;
+                }
+            }
+        }
     }
-    if (test_offer(&result))
-    {
-        log("[TV] update check: dev/update-offer.txt replaces the catalog's answer");
-        state = SELF_UPDATE_AVAILABLE;
-    }
-    log("[TV] update check: result=%s installed=%s available=%s version=%s size=%llu",
+    log("[TV] update check: result=%s installed=%s available=%s version=%s",
         result_name(state), result.installed[0] != '\0' ? result.installed : "-",
         result.available[0] != '\0' ? result.available : "-",
-        result.version[0] != '\0' ? result.version : "-",
-        static_cast<unsigned long long>(result.size));
-    if (state == SELF_UPDATE_AVAILABLE)
-        state = SELF_UPDATE_NOT_INSTALLABLE;
+        result.version[0] != '\0' ? result.version : "-");
     if (state == SELF_UPDATE_NOT_INSTALLABLE)
     {
         const std::lock_guard guard(g_lock);
@@ -194,9 +277,9 @@ namespace tv
 
 void start_update_check()
 {
-    // Disabled until ApazPlayer hosts its own signed update catalog (avoids wasted
-    // HTTPS requests to prosperostore.net for PPSA88127 on every boot).
-    constexpr bool automatic_updates = false;
+    // Discreet non-blocking check against apazplayer.com/api/latest (announcement only,
+    // never overwrites mounted files in-place).
+    constexpr bool automatic_updates = true;
     if (!automatic_updates)
         return;
     {

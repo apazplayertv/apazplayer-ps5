@@ -272,6 +272,7 @@ class App
 
     std::uint32_t glass_texture_ = 0;
     std::string version_;
+    std::string update_available_version_;
     std::string remote_hint_;
     std::string pair_url_, pair_code_;
     std::vector<bool> pair_qr_;

@@ -1550,6 +1550,8 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
     platform::UpdateOffer offer;
     if (platform::update_take(&offer))
     {
+        update_available_version_ =
+            !offer.version.empty() ? offer.version : offer.available;
         diag::event("update offered: %s (installed %s, available %s, %llu bytes, installable=%d, "
                     "notes %zu bytes)",
                     offer.version.c_str(), offer.installed.c_str(), offer.available.c_str(),
@@ -1563,7 +1565,7 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
         else
         {
             announcements_.push(ui::StatusKind::info,
-                                "ApazPlayer " + offer.version + tr(" is available"),
+                                "ApazPlayer " + update_available_version_ + tr(" is available"),
                                 tr("Update via Prospero Store or apazplayer.com"), 10.0f);
         }
     }
@@ -2007,6 +2009,27 @@ void App::draw_settings(ui::Canvas &canvas) const
     {
         auto &draw=canvas.list;const auto &fonts=canvas.fonts;const auto &theme=shared_.theme;
         ui::text(draw,fonts.regular,tr("Choisissez une ambiance. Vos préférences sont mémorisées sur cette console."),kMargin,178,23,theme.text_muted);
+        // Option 2: discreet update pill aligned top-right above "Votre espace" (x=1824 right edge)
+        const bool has_update = !update_available_version_.empty();
+        const std::string upd_text =
+            has_update
+                ? (std::string(tr("Mise à jour v")) + update_available_version_ +
+                   " · ProsperoStore / apazplayer.com")
+                : (std::string(tr("À jour")) + " · " + version_);
+        const float upd_font_sz = 16.5f;
+        const auto &upd_face = face_for(fonts, fonts.semibold, upd_text);
+        const std::string upd_shown = upd_face.font->fit(readable(upd_face, upd_text), upd_font_sz, 620.0f);
+        const float upd_text_w = upd_face.measure(upd_shown, upd_font_sz);
+        const float upd_w = std::min(680.0f, upd_text_w + 54.0f);
+        const Rect upd_pill{1824.0f - upd_w, 150.0f, upd_w, 38.0f};
+        draw.bordered_rect(upd_pill, 19.0f,
+                           has_update ? tone::accent.with_alpha(0.14f) : tone::night.with_alpha(0.55f),
+                           1.2f,
+                           has_update ? tone::accent.with_alpha(0.65f) : theme.outline.with_alpha(0.6f));
+        draw.rounded_rect({upd_pill.x + 16.0f, upd_pill.y + 14.0f, 10.0f, 10.0f}, 5.0f,
+                          has_update ? tone::accent : Color::rgb(0x4ade80));
+        ui::text(draw, upd_face, upd_shown, upd_pill.x + 34.0f, upd_pill.y + 25.0f,
+                 upd_font_sz, has_update ? tone::accent : theme.text_muted);
         const Rect qr_card{96,224,472,284},appearance{592,224,594,284},space{1210,224,614,284},comfort{96,538,1090,320},more{1210,538,614,320};
         for(const auto &box:{appearance,space,comfort,more})draw_glass(canvas,theme,box,22.0f);
         draw_glass(canvas,theme,qr_card,22.0f);
