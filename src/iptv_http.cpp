@@ -1078,7 +1078,7 @@ FetchResult OpenListRequest(RedirectHistory *history, const RequestHeaders *head
         int result = ConfigureRequest(*request,
                                       "application/vnd.apple.mpegurl, application/x-mpegURL, "
                                       "audio/mpegurl, text/plain, */*",
-                                      kReceiveTimeoutUsec, &scoped);
+                                      kListReceiveTimeoutUsec, &scoped);
         if (result >= 0)
             result = sceHttpSendRequest(*request, nullptr, 0);
         if (result >= 0)

@@ -35,6 +35,9 @@ inline constexpr std::uint32_t kResolveTimeoutUsec = 5000000u;
 inline constexpr std::uint32_t kConnectTimeoutUsec = 5000000u;
 inline constexpr std::uint32_t kSendTimeoutUsec = 5000000u;
 inline constexpr std::uint32_t kReceiveTimeoutUsec = 5000000u;
+// Large Xtream VOD/series catalogs (60-150 MiB JSON) can take several seconds
+// before the first byte arrives; keep a generous stall timeout for list fetches.
+inline constexpr std::uint32_t kListReceiveTimeoutUsec = 30000000u;
 // The whole download; a stalled one ends sooner, at the receive timeout. Ten
 // minutes: the largest lists are over a hundred megabytes from a slow panel.
 inline constexpr std::uint64_t kPlaylistDeadlineUsec = 600000000u;
