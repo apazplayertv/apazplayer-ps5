@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.52`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.53`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.52` (`contentVersion: 01.000.052`) |
+| Version actuelle | `1.0.53` (`contentVersion: 01.000.053`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.53`** | Optimisation majeure de vitesse et de mémoire pour les très gros catalogues de films (100k+ titres) : suppression des doublons dans le cache SQLite, pré-allocation mémoire et court-circuit du parsing. |
 | **`1.0.52`** | Timeout réseau étendu (30 s) pour le chargement des très gros catalogues VOD / Séries et playlists M3U / Xtream. |
 | **`1.0.51`** | Synchronisation cloud plus rapide (20 s) et reprise multi-appareils des séries. |
 | **`1.0.50`** | Améliorations de la synchronisation et des jaquettes *Continuer à regarder*, optimisations de performances. |

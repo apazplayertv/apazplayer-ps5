@@ -35,6 +35,7 @@ bool save_vod_metadata(const std::string &path, const VodMetadata &metadata)
         return false;
     }
     bool ok = sqlite3_exec(db,
+                           "PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; "
                            "BEGIN; CREATE TABLE IF NOT EXISTS vod_details(id TEXT PRIMARY KEY,plot "
                            "TEXT,cast_names TEXT,genre TEXT,year TEXT,rating TEXT,poster "
                            "TEXT,complete INTEGER); DELETE FROM vod_details;",

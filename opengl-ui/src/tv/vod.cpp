@@ -345,10 +345,14 @@ struct Parser
         }
         text_bytes += bytes;
         fill_missing(details, series_details);
-        if (details.poster.empty())
-            details.poster = item.tvg_logo;
-        if (metadata)
+        const bool has_extra_metadata =
+            !details.plot.empty() || !details.cast.empty() || !details.genre.empty() ||
+            !details.year.empty() || !details.rating.empty() || details.complete ||
+            (!details.poster.empty() && details.poster != item.tvg_logo);
+        if (metadata && has_extra_metadata)
         {
+            if (details.poster.empty())
+                details.poster = item.tvg_logo;
             const auto size = detail_bytes(details) + item.id.size();
             if (size <= 32u * 1024u * 1024u - metadata_bytes)
             {
@@ -456,6 +460,9 @@ bool load_vod(const iptv::XtreamCredentials &account, VodKind kind, std::string_
         if (categories_ok)
         {
             step = "the list";
+            parser.ids.reserve(kind == VodKind::movies ? 65536u : 16384u);
+            if (metadata)
+                metadata->reserve(kind == VodKind::movies ? 4096u : 8192u);
             for (const auto &category : categories)
                 parser.categories.emplace(category.id, category);
             iptv::BuildXtreamApiUrl(
@@ -479,6 +486,8 @@ bool load_vod(const iptv::XtreamCredentials &account, VodKind kind, std::string_
                     const bool fed = s.splitter.Feed({bytes, count},
                                                      [&](std::string_view item)
                                                      {
+                                                         if (s.parser.full)
+                                                             return true;
                                                          JsonReader reader(item);
                                                          if (!s.parser.item(&reader) || !reader.Finished())
                                                              ++s.parser.skipped;
