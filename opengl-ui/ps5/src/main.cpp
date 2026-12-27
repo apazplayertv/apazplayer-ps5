@@ -43,6 +43,7 @@
 #include "tv_tuning.h"
 #include "tv_update.hpp"
 #include "tv_license.hpp"
+#include "tv_trakt.hpp"
 #include "tv/platform.hpp"
 #include "tv/stream_sniff.hpp"
 #include "tv/playback_osd.hpp"
@@ -1405,6 +1406,7 @@ int main()
     tv_http_init(0, 0, 0);
     tv::start_update_check();
     tv::start_license_check();
+    tv::trakt_init(tv::storage::config_dir());
     LastPlayback last;
     std::string menu_notice =
         recovered_crash

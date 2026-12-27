@@ -564,6 +564,15 @@ NetworkState network_quality_poll()
     return {};
 }
 
+TraktState trakt_poll()
+{
+    return {};
+}
+void trakt_start_connect() {}
+void trakt_cancel_connect() {}
+void trakt_disconnect() {}
+void trakt_scrobble(const char *, bool, const std::string &, int, int, int, float) {}
+
 } // namespace ptv::platform
 
 #include "tv/recording.hpp"

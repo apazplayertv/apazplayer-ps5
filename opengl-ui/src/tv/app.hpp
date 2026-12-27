@@ -233,6 +233,8 @@ class App
     void draw_pairing(ui::Canvas &canvas) const;
     void draw_license(ui::Canvas &canvas) const;
     void sync_license_qr();
+    void sync_trakt_qr();
+    void draw_trakt(ui::Canvas &canvas) const;
     void draw_about(ui::Canvas &canvas) const;
     void draw_licenses(ui::Canvas &canvas) const;
     void draw_hints(ui::Canvas &canvas) const;
@@ -289,6 +291,11 @@ class App
     int member_qr_size_ = 0;
     bool license_open_ = false;
     float license_poll_timer_ = 0.0f;
+    platform::TraktState trakt_;
+    std::string trakt_qr_url_;
+    std::vector<bool> trakt_qr_;
+    int trakt_qr_size_ = 0;
+    bool trakt_open_ = false;
     bool settings_changed_ = false;
     bool failure_seen_ = false;
     float page_age_ = 10.0f;      // seconds since the tab changed

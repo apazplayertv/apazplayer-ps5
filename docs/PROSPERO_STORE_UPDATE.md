@@ -78,7 +78,7 @@ $obj = [ordered]@{
   name         = "ApazPlayer"
   kind         = "app"
   category     = "video"
-  description  = "Fast native 4K 60fps IPTV player (M3U/Xtream) for PS5 (FW 4.xx–14.42) $([char]0x2014) 11 languages, EPG, VOD & 1-scan QR setup."
+  description  = "Fast native 4K 60fps IPTV player (M3U/Xtream) for PS5 (FW 4.xx–14.42) $([char]0x2014) 13 languages, 8 themes, EPG, VOD & 1-scan QR setup."
   license      = "GPL-3.0"
   author       = "ApazPlayer"
   version      = $ver
@@ -93,6 +93,16 @@ $json = ($obj | ConvertTo-Json -Depth 4) + "`n"
 git add apps/PPSA88127.json
 git commit -m "Update ApazPlayer (PPSA88127) to $ver"
 git push origin "update-ppsa88127-$ver" --force
+
+# Attendre que GitHub CDN propage icon0.png (sinon le bot échoue en HTTP 503)
+$iconUrl = "https://raw.githubusercontent.com/apazplayertv/apazplayer-ps5/v$ver/sce_sys/icon0.png"
+for ($i = 0; $i -lt 10; $i++) {
+  try {
+    $code = (Invoke-WebRequest -Uri $iconUrl -Method Head -UseBasicParsing).StatusCode
+    if ($code -eq 200) { break }
+  } catch {}
+  Start-Sleep -Seconds 5
+}
 
 gh pr create -R darkxex/ps5-homebrew-catalog `
   --head "apazplayertv:update-ppsa88127-$ver" `

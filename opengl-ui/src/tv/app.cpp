@@ -91,6 +91,7 @@ enum FormRow : int
     kRowMovies,
     kRowShows,
     kRowLicense,
+    kRowTrakt,
 };
 
 constexpr unsigned kAllowances[] = {0, 15, 30, 60, 90, 120, 180};
@@ -268,6 +269,8 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     form_.add_action(kRowPair, tr("Pair a phone")).chevron = true;
     form_.add_value(kRowPhones, tr("Remembered phones"), "0");
     form_.add_action(kRowForgetPhones, tr("Forget paired phones"));
+    form_.add_header(tr("TRAKT.TV"));
+    form_.add_action(kRowTrakt, tr("Trakt.tv — Synchro VOD")).chevron = true;
     form_.add_header(tr("CHANNEL LIST"));
     form_.add_value(kRowChannels, tr("Channels"), "");
     form_.add_value(kRowMovies, tr("Movies"), "");
@@ -786,6 +789,126 @@ void App::draw_license(ui::Canvas &canvas) const
         draw_hint_row(list, fonts, hints_blocking, 1, 220, 1400, layout);
     else
         draw_hint_row(list, fonts, hints_usable, 2, 220, 1400, layout);
+}
+
+void App::sync_trakt_qr()
+{
+    const std::string target =
+        trakt_.verification_url.empty() ? std::string("https://trakt.tv/activate")
+                                        : trakt_.verification_url;
+    if (target == trakt_qr_url_ && trakt_qr_size_ > 0)
+        return;
+    trakt_qr_url_ = target;
+    trakt_qr_.clear();
+    trakt_qr_size_ = 0;
+    std::uint8_t temporary[qrcodegen_BUFFER_LEN_FOR_VERSION(8)]{};
+    std::uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(8)]{};
+    if (qrcodegen_encodeText(target.c_str(), temporary, qr, qrcodegen_Ecc_MEDIUM, 1, 8,
+                             qrcodegen_Mask_AUTO, true))
+    {
+        trakt_qr_size_ = qrcodegen_getSize(qr);
+        for (int y = 0; y < trakt_qr_size_; ++y)
+            for (int x = 0; x < trakt_qr_size_; ++x)
+                trakt_qr_.push_back(qrcodegen_getModule(qr, x, y));
+    }
+}
+
+void App::draw_trakt(ui::Canvas &canvas) const
+{
+    auto &list = canvas.list;
+    const auto &fonts = canvas.fonts;
+    const auto &theme = shared_.theme;
+    list.rounded_rect({0, 0, kWidth, kHeight}, 0, tone::night.with_alpha(0.88f));
+    draw_glass(canvas, theme, {300, 170, 1320, 730}, 28);
+    ui::text(list, fonts.display, tr("Trakt.tv"), 380, 255, 54, theme.text);
+    ui::text(list, fonts.regular,
+             tr("Synchronisez automatiquement votre historique VOD entre vos appareils."), 380, 305,
+             25, theme.text_muted);
+
+    if (trakt_.status == platform::TraktStatus::connected)
+    {
+        const std::string label =
+            tr("Connecté : @") + (trakt_.username.empty() ? std::string("Trakt") : trakt_.username);
+        ui::text(list, fonts.semibold, label, 380, 440, 42, tone::accent);
+        ui::text(list, fonts.regular,
+                 tr("Vos films et épisodes regardés sont synchronisés automatiquement avec Trakt."),
+                 380, 510, 27, theme.text_muted);
+        const ui::Hint actions[] = {{ui::Button::cross, tr("Déconnecter")},
+                                    {ui::Button::circle, tr("Fermer")}};
+        ui::HintLayout layout;
+        layout.size = 36.0f;
+        layout.text_size = 26.0f;
+        layout.font = &fonts.semibold;
+        layout.cy = 795.0f;
+        draw_hint_row(list, fonts, actions, 2, 380, 1180, layout);
+        return;
+    }
+
+    if (trakt_.status == platform::TraktStatus::awaiting_code && !trakt_.user_code.empty())
+    {
+        if (trakt_qr_size_ > 0)
+        {
+            const float cell = std::floor(380.0f / (trakt_qr_size_ + 8));
+            const float size = cell * (trakt_qr_size_ + 8);
+            const float left = 380.0f, top = 355.0f;
+            const float rtl_w = list.rtl_width();
+            const float qr_left = rtl_w > 0.0f ? (rtl_w - (left + size)) : left;
+            gfx::ScopedRtl ltr(list, 0.0f);
+            list.rounded_rect({qr_left, top, size, size}, 0, Color::rgb(0xffffff));
+            for (int y = 0; y < trakt_qr_size_; ++y)
+                for (int x = 0; x < trakt_qr_size_; ++x)
+                    if (trakt_qr_[static_cast<size_t>(y * trakt_qr_size_ + x)])
+                        list.rounded_rect(
+                            {qr_left + (x + 4) * cell, top + (y + 4) * cell, cell, cell}, 0,
+                            Color::rgb(0x000000));
+        }
+        ui::text(list, fonts.semibold, tr("1. Scannez ou ouvrez sur votre téléphone"), 825, 390,
+                 30, theme.text);
+        ui::text(list, fonts.regular,
+                 trakt_.verification_url.empty() ? std::string("https://trakt.tv/activate")
+                                                 : trakt_.verification_url,
+                 825, 442, 28, theme.text_muted);
+        ui::text(list, fonts.semibold, tr("2. Entrez ce code d’activation"), 825, 520, 30,
+                 theme.text);
+        ui::text(list, fonts.mono, trakt_.user_code, 825, 625, 78, tone::accent);
+        ui::text(list, fonts.regular, tr("En attente de validation sur Trakt…"), 825, 690, 26,
+                 theme.text_muted);
+    }
+    else if (trakt_.status == platform::TraktStatus::starting)
+    {
+        ui::text(list, fonts.semibold, tr("Connexion à Trakt en cours…"), 380, 470, 34, theme.text);
+        list.arc(kWidth / 2, 560, 22, 4, shared_.clock * 4, 2.2f, tone::accent);
+    }
+    else
+    {
+        const std::string msg = trakt_.status == platform::TraktStatus::error &&
+                                        !trakt_.error.empty()
+                                    ? trakt_.error
+                                    : tr("Aucun compte Trakt connecté.");
+        ui::text(list, fonts.semibold, msg, 380, 450, 34,
+                 trakt_.status == platform::TraktStatus::error ? tone::accent : theme.text);
+        ui::text(list, fonts.regular,
+                 tr("Un code court s’affichera à l’écran : aucun mot de passe à taper sur PS5."),
+                 380, 515, 26, theme.text_muted);
+        const ui::Hint retry[] = {{ui::Button::cross, tr("Connecter Trakt")}};
+        ui::HintLayout layout;
+        layout.size = 36.0f;
+        layout.text_size = 26.0f;
+        layout.font = &fonts.semibold;
+        layout.cy = 610.0f;
+        draw_hint_row(list, fonts, retry, 1, 380, 900, layout);
+    }
+
+    const ui::Hint close[] = {{ui::Button::circle, tr("Close")}};
+    ui::HintLayout layout;
+    layout.size = 34.0f;
+    layout.text_size = 24.0f;
+    layout.font = &fonts.semibold;
+    layout.cy = 815.0f;
+    draw_hint_row(list, fonts, close, 1, 1340, 240, layout);
+    ui::text(list, fonts.regular,
+             "ApazPlayer uses Trakt but is not endorsed or certified by Trakt", 380, 815, 20,
+             theme.text_muted);
 }
 
 void App::draw_pairing(ui::Canvas &canvas) const
@@ -1317,6 +1440,15 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
             license_open_ = true;
             platform::license_refresh();
         }
+        else if (event == ui::Event::activated && form_.changed_id() == kRowTrakt)
+        {
+            trakt_open_ = true;
+            trakt_ = platform::trakt_poll();
+            if (trakt_.status == platform::TraktStatus::disconnected ||
+                trakt_.status == platform::TraktStatus::error)
+                platform::trakt_start_connect();
+            sync_trakt_qr();
+        }
         else if (event == ui::Event::activated && form_.changed_id() == kRowForgetPhones)
             forget_requested_ = true;
         else if (event == ui::Event::activated && form_.changed_id() >= kRowParentPin &&
@@ -1486,6 +1618,17 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
     }
 
     network_ = platform::network_quality_poll();
+    trakt_ = platform::trakt_poll();
+    if (trakt_.status == platform::TraktStatus::connected)
+        form_.set_value_text(kRowTrakt, "@" + (trakt_.username.empty() ? std::string("Trakt")
+                                                                       : trakt_.username));
+    else if (trakt_.status == platform::TraktStatus::awaiting_code ||
+             trakt_.status == platform::TraktStatus::starting)
+        form_.set_value_text(kRowTrakt, tr("En cours…"));
+    else
+        form_.set_value_text(kRowTrakt, tr("Non connecté"));
+    if (trakt_open_ && trakt_.status == platform::TraktStatus::awaiting_code)
+        sync_trakt_qr();
 
     // A newer version: offered when the app can install it itself, otherwise
     // only said.
@@ -1705,6 +1848,24 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
             platform::license_refresh();
         }
     }
+    else if (trakt_open_)
+    {
+        if (input.is_pressed(Action::back))
+        {
+            if (trakt_.status == platform::TraktStatus::starting ||
+                trakt_.status == platform::TraktStatus::awaiting_code)
+                platform::trakt_cancel_connect();
+            trakt_open_ = false;
+        }
+        else if (input.is_pressed(Action::confirm))
+        {
+            if (trakt_.status == platform::TraktStatus::connected)
+                platform::trakt_disconnect();
+            else if (trakt_.status == platform::TraktStatus::disconnected ||
+                     trakt_.status == platform::TraktStatus::error)
+                platform::trakt_start_connect();
+        }
+    }
     else if (pairing_open_)
     {
         if (input.is_pressed(Action::back))
@@ -1767,7 +1928,7 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
     browse_.set_selection_mode(multiview_.choosing());
     if (intro_ < 0 && !multiview_.active() && !update_.is_open() && !failure_.is_open() &&
         !library_sheet_.is_open() && !guide_sheet_.is_open() && !search_.is_open() &&
-        !pairing_open_ && !storage_open() && !was_pin_prompt && !model.pin_prompt())
+        !pairing_open_ && !trakt_open_ && !storage_open() && !was_pin_prompt && !model.pin_prompt())
         model.resume_last(shared_.settings.resume_last && input.pressed == 0 &&
                           input.nav == Direction::none);
 
@@ -2726,6 +2887,8 @@ void App::draw(Frame &frame, bool themed) const
     }
     if (pairing_open_)
         draw_pairing(over);
+    if (trakt_open_)
+        draw_trakt(over);
     if (license_open_)
         draw_license(over);
     draw_language_picker(over);

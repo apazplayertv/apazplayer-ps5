@@ -832,6 +832,8 @@ bool Model::queue_vod(const iptv::ChannelView &item, const std::string &series, 
     {
         snapshot.group_title = view.vod_series_group;
         snapshot.adult = snapshot.adult || view.vod_series_adult;
+        if (!view.vod_series_cover.empty())
+            snapshot.tvg_logo = view.vod_series_cover;
         if (!view.vod_series_name.empty())
             snapshot.name = view.vod_series_name + " / " + snapshot.name;
     }
@@ -855,6 +857,48 @@ bool Model::queue_vod(const iptv::ChannelView &item, const std::string &series, 
     play_request_.start_position_us = library_.playback_progress(item.id).first;
     play_request_.series_id = series;
     play_requested_ = true;
+    {
+        const bool is_ep = !series.empty();
+        std::string trakt_title = is_ep && !view.vod_series_name.empty() ? view.vod_series_name
+                                                                         : std::string(item.name);
+        int season = 0;
+        int episode = 0;
+        if (is_ep)
+        {
+            const std::string ep_name(item.name);
+            for (std::size_t i = 0; i + 3 < ep_name.size(); ++i)
+            {
+                if ((ep_name[i] == 'S' || ep_name[i] == 's') &&
+                    ep_name[i + 1] >= '0' && ep_name[i + 1] <= '9')
+                {
+                    int s_val = 0;
+                    std::size_t j = i + 1;
+                    while (j < ep_name.size() && ep_name[j] >= '0' && ep_name[j] <= '9')
+                    {
+                        s_val = s_val * 10 + (ep_name[j] - '0');
+                        ++j;
+                    }
+                    if (j < ep_name.size() && (ep_name[j] == 'E' || ep_name[j] == 'e'))
+                    {
+                        int e_val = 0;
+                        std::size_t k = j + 1;
+                        while (k < ep_name.size() && ep_name[k] >= '0' && ep_name[k] <= '9')
+                        {
+                            e_val = e_val * 10 + (ep_name[k] - '0');
+                            ++k;
+                        }
+                        if (s_val > 0 && e_val > 0)
+                        {
+                            season = s_val;
+                            episode = e_val;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        platform::trakt_scrobble("start", is_ep, trakt_title, 0, season, episode, 0.0f);
+    }
     return true;
 }
 bool Model::save_vod_progress(std::string_view id, std::uint64_t position_us,

@@ -152,4 +152,29 @@ struct NetworkState
 };
 NetworkState network_quality_poll();
 
+// ---- Trakt.tv Device Auth & Scrobbling ----
+enum class TraktStatus : std::uint8_t
+{
+    disconnected,
+    starting,
+    awaiting_code,
+    connected,
+    error,
+};
+struct TraktState
+{
+    TraktStatus status = TraktStatus::disconnected;
+    std::string username;
+    std::string user_code;
+    std::string verification_url; // e.g. "https://trakt.tv/activate"
+    std::string error;
+    int expires_in = 0;
+};
+TraktState trakt_poll();
+void trakt_start_connect();
+void trakt_cancel_connect();
+void trakt_disconnect();
+void trakt_scrobble(const char *action, bool is_episode, const std::string &title, int year,
+                    int season, int episode, float progress_pct);
+
 } // namespace ptv::platform
