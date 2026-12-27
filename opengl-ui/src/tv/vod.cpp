@@ -1318,11 +1318,21 @@ void *VodLibrary::work(void *self)
                         ++it;
                     }
                 }
-                v.saved_ok_ =
-                    iptv::SaveCatalog(v.file(), v.pending_, {.allow_empty = true}) ==
-                        iptv::StoreStatus::ok &&
-                    save_vod_metadata(v.file(), v.pending_metadata_) &&
-                    save_vod_summary(v.file(), vod_summary(v.pending_, platform::unix_time()));
+                if (!v.stop_.load())
+                {
+                    const bool cat_saved =
+                        iptv::SaveCatalog(v.file(), v.pending_,
+                                          {.allow_empty = true, .quick_check = false}) ==
+                        iptv::StoreStatus::ok;
+                    const bool meta_saved =
+                        cat_saved && !v.stop_.load() &&
+                        (v.pending_metadata_.empty() ||
+                         save_vod_metadata(v.file(), v.pending_metadata_));
+                    const bool summary_saved =
+                        meta_saved && !v.stop_.load() &&
+                        save_vod_summary(v.file(), vod_summary(v.pending_, platform::unix_time()));
+                    v.saved_ok_ = summary_saved;
+                }
             }
         }
         platform::network_shutdown();

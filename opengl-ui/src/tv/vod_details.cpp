@@ -35,7 +35,8 @@ bool save_vod_metadata(const std::string &path, const VodMetadata &metadata)
         return false;
     }
     bool ok = sqlite3_exec(db,
-                           "PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; "
+                           "PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF; "
+                           "PRAGMA temp_store=MEMORY; "
                            "BEGIN; CREATE TABLE IF NOT EXISTS vod_details(id TEXT PRIMARY KEY,plot "
                            "TEXT,cast_names TEXT,genre TEXT,year TEXT,rating TEXT,poster "
                            "TEXT,complete INTEGER); DELETE FROM vod_details;",
@@ -98,6 +99,8 @@ bool save_vod_summary(const std::string &path, const VodSummary &summary)
         return false;
     }
     bool ok = sqlite3_exec(db,
+                           "PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF; "
+                           "PRAGMA temp_store=MEMORY; "
                            "BEGIN; CREATE TABLE IF NOT EXISTS vod_summary(category TEXT PRIMARY "
                            "KEY,titles INTEGER,adult INTEGER); DELETE FROM vod_summary;",
                            nullptr, nullptr, nullptr) == SQLITE_OK;
@@ -184,7 +187,7 @@ VodMetadata load_vod_metadata(const std::string &path, const iptv::Catalog &cata
         sqlite3_close(db);
         return result;
     }
-    result.reserve(catalog.size());
+    result.reserve(std::min<std::size_t>(catalog.size(), 8192u));
     sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 16384);
     sqlite3_stmt *stmt = nullptr;
     std::size_t bytes = 0;

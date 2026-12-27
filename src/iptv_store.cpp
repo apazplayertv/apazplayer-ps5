@@ -367,7 +367,7 @@ StoreStatus SaveCatalog(const std::string &path, const Catalog &catalog, const S
     sqlite3_busy_timeout(database, 2000);
     const bool ok = CreateSchema(database) && Execute(database, "BEGIN IMMEDIATE") &&
                     InsertCatalog(database, catalog, limits) && Execute(database, "COMMIT") &&
-                    QuickCheck(database);
+                    (!limits.quick_check || QuickCheck(database));
     result = ok ? SQLITE_OK : sqlite3_errcode(database);
     if (!ok)
         Execute(database, "ROLLBACK");
