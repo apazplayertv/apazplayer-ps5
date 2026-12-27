@@ -7,6 +7,7 @@ Ce document résume les étapes exactes pour publier une nouvelle version d'**Ap
 Remplacer `<OLD>` par `<NEW>` (ex. `1.0.34` → `1.0.35`, et `01.000.034` → `01.000.035`) dans :
 - `sce_sys/param.json` : champ `"contentVersion"` (format `01.000.XXX`)
 - `opengl-ui/ps5/src/tv_license.cpp` : `kAppVersion` et `kUserAgent`
+- `README.md` : version actuelle (`v<NEW>` / `01.000.XXX`) et tableau *Dernières versions* (affiché directement sur la page GitHub)
 
 ## 2. Compiler et vérifier le package PS5 natif
 
