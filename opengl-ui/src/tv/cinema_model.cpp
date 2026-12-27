@@ -569,7 +569,8 @@ int Model::apply_cloud_library_sync(const std::string &json)
     };
 
     const auto apply_vod_progress = [&](const std::string &kind, const std::string &item_id,
-                                        double pos_sec, double dur_sec, std::int64_t updated_ms) -> bool {
+                                        double pos_sec, double dur_sec, std::int64_t updated_ms,
+                                        const std::string &entry_name = {}) -> bool {
         if (pos_sec <= 0.0)
             return false;
         const bool is_movie = (kind == "movies");
@@ -582,9 +583,24 @@ int Model::apply_cloud_library_sync(const std::string &json)
         const auto pos_us = static_cast<std::uint64_t>(pos_sec * 1000000.0);
         const auto dur_us = static_cast<std::uint64_t>(std::max(0.0, dur_sec) * 1000000.0);
         const auto now_s = static_cast<std::int64_t>(updated_ms > 1000000000000LL ? updated_ms / 1000LL : updated_ms);
+        const auto ts = now_s > 0 ? now_s : static_cast<std::int64_t>(platform::unix_time());
         if (is_movie)
-            (void)library_.remember_vod(selected_source_id_, fp, row, "", now_s > 0 ? now_s : static_cast<std::int64_t>(platform::unix_time()));
-        if (library_.save_playback_progress(row.id, pos_us, dur_us))
+        {
+            (void)library_.remember_vod(selected_source_id_, fp, row, "", ts);
+            if (library_.save_playback_progress(row.id, pos_us, dur_us))
+            {
+                ++applied;
+                return true;
+            }
+            return false;
+        }
+        // Series synced from Windows/Android carry the series id (+ optional episode label).
+        auto snapshot = row.Copy();
+        if (!entry_name.empty())
+            snapshot.name = entry_name;
+        const std::string series_key(row.id);
+        if (library_.remember_vod(selected_source_id_, fp, snapshot, series_key, ts) &&
+            library_.save_playback_progress(snapshot.id, pos_us, dur_us))
         {
             ++applied;
             return true;
@@ -741,7 +757,8 @@ int Model::apply_cloud_library_sync(const std::string &json)
                         const double pos_sec = sync_to_double(pos_s);
                         const double dur_sec = sync_to_double(dur_s);
                         const std::int64_t at_ms = static_cast<std::int64_t>(sync_to_double(at_s));
-                        (void)apply_vod_progress(kind, id, pos_sec, dur_sec, at_ms);
+                        (void)apply_vod_progress(kind, id, pos_sec, dur_sec, at_ms,
+                                                 !title_s.empty() ? title_s : name_s);
                     }
                 }
                 return true;

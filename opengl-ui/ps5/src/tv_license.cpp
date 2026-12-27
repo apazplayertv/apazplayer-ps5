@@ -36,8 +36,8 @@ constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.50";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.50 PS5";
+constexpr const char *kAppVersion = "1.0.51";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.51 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -1458,40 +1458,42 @@ void *heartbeat_worker(void *)
                 body += ",\"playlist_name\":\"" + json_escape_small(playlist_name) + "\"";
             body += "}";
 
-            CURL *easy = curl_easy_init();
-            if (easy)
+            if (tick % 3 == 0)
             {
-                console_curl_setup(easy);
-                struct curl_slist *headers = nullptr;
-                const std::string auth = std::string("Authorization: Bearer ") + token;
-                headers = curl_slist_append(headers, "Content-Type: application/json");
-                headers = curl_slist_append(headers, "Accept: application/json");
-                headers = curl_slist_append(headers, auth.c_str());
-                std::string discard;
-                curl_easy_setopt(easy, CURLOPT_URL, kPanelHeartbeatUrl);
-                curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
-                curl_easy_setopt(easy, CURLOPT_POST, 1L);
-                curl_easy_setopt(easy, CURLOPT_POSTFIELDS, body.c_str());
-                curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
-                curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
-                curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
-                curl_easy_setopt(easy, CURLOPT_TIMEOUT, 10L);
-                curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 8L);
-                curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
-                curl_easy_setopt(easy, CURLOPT_WRITEDATA, &discard);
-                const CURLcode rc = curl_easy_perform(easy);
-                long hb_code = 0;
-                if (rc == CURLE_OK)
-                    curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &hb_code);
-                record_network_sample(easy, rc, hb_code);
-                curl_slist_free_all(headers);
-                curl_easy_cleanup(easy);
+                CURL *easy = curl_easy_init();
+                if (easy)
+                {
+                    console_curl_setup(easy);
+                    struct curl_slist *headers = nullptr;
+                    const std::string auth = std::string("Authorization: Bearer ") + token;
+                    headers = curl_slist_append(headers, "Content-Type: application/json");
+                    headers = curl_slist_append(headers, "Accept: application/json");
+                    headers = curl_slist_append(headers, auth.c_str());
+                    std::string discard;
+                    curl_easy_setopt(easy, CURLOPT_URL, kPanelHeartbeatUrl);
+                    curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
+                    curl_easy_setopt(easy, CURLOPT_POST, 1L);
+                    curl_easy_setopt(easy, CURLOPT_POSTFIELDS, body.c_str());
+                    curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+                    curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
+                    curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
+                    curl_easy_setopt(easy, CURLOPT_TIMEOUT, 10L);
+                    curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 8L);
+                    curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
+                    curl_easy_setopt(easy, CURLOPT_WRITEDATA, &discard);
+                    const CURLcode rc = curl_easy_perform(easy);
+                    long hb_code = 0;
+                    if (rc == CURLE_OK)
+                        curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &hb_code);
+                    record_network_sample(easy, rc, hb_code);
+                    curl_slist_free_all(headers);
+                    curl_easy_cleanup(easy);
+                }
             }
-            // Sync library immediately on first tick (after 8s) and on every 60s heartbeat thereafter.
+            // Sync library immediately on first tick (after 8s) and every 20s thereafter.
             sync_library_with_panel(token);
-            (void)tick;
         }
-        sleep(60);
+        sleep(20);
     }
     return nullptr;
 }
