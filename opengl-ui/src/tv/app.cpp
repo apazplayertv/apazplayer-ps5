@@ -334,7 +334,7 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
                      "Português", "Nederlands", "العربية", "עברית", "日本語", "中文", "Русский"},
                     settings.interface_language)
         .description = tr("Restart to apply language");
-    form_.add_choice(kRowTheme, tr("Theme"), {tr("Océan"), tr("Violet"), tr("Forêt"), tr("Coucher de soleil"), tr("Rose")}, settings.theme);
+    form_.add_choice(kRowTheme, tr("Theme"), {tr("Vice Sunset"), tr("Tropical"), tr("Zen Forêt"), tr("Chill Lo-Fi"), tr("Aurore")}, settings.theme);
     form_.add_toggle(kRowLargeText, tr("Larger text"), settings.larger_text).description =
         tr("25% larger text. Takes effect the next time the menu opens.");
     form_.add_toggle(kRowContrast, tr("High contrast"), settings.high_contrast);
@@ -1945,7 +1945,7 @@ void App::handle_settings_home(const InputFrame &input,ui::Feedback &feedback)
     if(input.nav==Direction::down)settings_focus_=std::min(9,settings_focus_+1);
     if(settings_focus_==0&&(input.nav==Direction::left||input.nav==Direction::right))
     {
-        const int order[]={0,1,3,2,4};int at=0;
+        const int order[]={0,1,2,3,4};int at=0;
         for(int i=0;i<5;++i)if(order[i]==settings_theme_focus_)at=i;
         at=std::clamp(at+(input.nav==Direction::left?-1:1),0,4);settings_theme_focus_=order[at];
     }
@@ -2084,19 +2084,27 @@ void App::draw_settings(ui::Canvas &canvas) const
                            tone::accent.with_alpha(0.55f));
         ui::text(draw, fonts.semibold, qr_status, qinfo_x + 95.0f, qr_card.y + 233.0f, 16, tone::accent, gfx::Align::center);
 
-        // Theme color card (middle)
-        ui::text(draw,fonts.semibold,tr("Couleur du thème"),appearance.x+26.0f,appearance.y+45.0f,26,theme.text);
-        ui::text(draw,fonts.regular,tr("Une couleur pour vos envies du moment."),appearance.x+26.0f,appearance.y+79.0f,18,theme.text_muted);
-        const int order[]={0,1,3,2,4};const char *names[]={tr("Océan"),tr("Violet"),tr("Soleil"),tr("Forêt"),tr("Rose")};
+        // Full-app atmospheric theme cards (middle)
+        ui::text(draw,fonts.semibold,tr("Thème & ambiance"),appearance.x+26.0f,appearance.y+45.0f,26,theme.text);
+        ui::text(draw,fonts.regular,tr("Transforme toute l’application (fond animé & couleurs)."),appearance.x+26.0f,appearance.y+79.0f,17.5f,theme.text_muted);
+        const int order[]={0,1,2,3,4};
+        const char *names[]={tr("Vice"),tr("Tropical"),tr("Zen"),tr("Chill"),tr("Aurore")};
         for(int i=0;i<5;++i)
         {
-            const int id=order[i];const Rect box{appearance.x+26.0f+i*110.f,appearance.y+117.0f,98,130};
+            const int id=order[i];
+            const ThemeSkin &skin=theme_skin(id);
+            const Rect box{appearance.x+26.0f+i*110.f,appearance.y+117.0f,98,130};
             const bool focused=settings_focus_==0&&settings_theme_focus_==id;
-            draw.bordered_rect(box,11,tone::night,focused?3:1,focused?tone::accent:theme.outline);
-            draw.rounded_rect({box.x+10,box.y+14,78,42},7,cinema_accent(id));
-            auto &instances=const_cast<std::vector<gfx::Instance>&>(draw.instances());instances.back().extra[3]=4096;
+            draw.bordered_rect(box,11,tone::night,focused?3:1,focused?skin.accent:theme.outline);
+            auto &instances=const_cast<std::vector<gfx::Instance>&>(draw.instances());
+            instances.back().extra[3]=4096;
+            // Two-tone mini preview: sky atmosphere on top + glowing accent bar below
+            draw.rounded_rect({box.x+10,box.y+14,78,28},6,skin.sky1);
+            instances.back().extra[3]=4096;
+            draw.rounded_rect({box.x+10,box.y+44,78,12},4,skin.accent);
+            instances.back().extra[3]=4096;
             ui::text(draw,fonts.semibold,names[i],box.cx(),box.y+88,18,theme.text,gfx::Align::center);
-            if(shared_.settings.theme==id)ui::text(draw,fonts.semibold,"✓",box.cx(),box.y+116,19,tone::accent,gfx::Align::center);
+            if(shared_.settings.theme==id)ui::text(draw,fonts.semibold,"✓",box.cx(),box.y+116,19,skin.accent,gfx::Align::center);
         }
 
         ui::text(draw,fonts.semibold,tr("Votre espace"),1240,space.y+47.0f,28,theme.text);

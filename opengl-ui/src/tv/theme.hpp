@@ -26,7 +26,25 @@ inline const Color bad = Color::rgb(0xff7a7a);
 inline const Color wait = Color::rgb(0xf6c35f);
 } // namespace tone
 
+struct ThemeSkin
+{
+    const char *label;
+    gfx::BackdropMode mode;
+    Color accent;
+    Color secondary;
+    Color sky0;
+    Color sky1;
+    Color sky2;
+    Color sky3;
+    Color surface_tint;
+    float p0;
+    float p1;
+    float p2;
+    float p3;
+};
+
 // Adapt the app-owned frame without changing channel images or video textures.
+const ThemeSkin &theme_skin(int theme);
 Color cinema_accent(int theme);
 void apply_appearance(Frame &frame, const Settings &settings);
 // Change font metrics before loading; measurement, fitting and drawing then agree.

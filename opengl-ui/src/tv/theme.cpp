@@ -24,16 +24,57 @@ bool load_menu_font(std::string data, gfx::Font &font, bool larger)
     return font.load(data);
 }
 
+const ThemeSkin &theme_skin(int theme)
+{
+    static const ThemeSkin kSkins[5] = {
+        // 0: Vice Sunset (calm cinematic Miami dusk sunset gradient — no scrolling grid)
+        {"Vice Sunset", gfx::BackdropMode::gradient,
+         Color::rgb(0xff5fa2), Color::rgb(0x00e5ff),
+         Color::rgb(0x120526), Color::rgb(0x3f1047),
+         Color::rgb(0xff5d8f), Color::rgb(0xffa066),
+         Color::rgb(0x1f0a30),
+         0.50f, 0.78f, 0.60f, 0.0f},
+        // 1: Tropical (turquoise lagoon waves + warm golden sunlight)
+        {"Tropical", gfx::BackdropMode::waves,
+         Color::rgb(0x1de9b6), Color::rgb(0xf5c16c),
+         Color::rgb(0x031820), Color::rgb(0x07323b),
+         Color::rgb(0x00bcd4), Color::rgb(0xf5c16c),
+         Color::rgb(0x06232a),
+         0.0f, 0.0f, 0.0f, 0.0f},
+        // 2: Zen Forêt (calm misty parallax hills & sage green glow)
+        {"Zen Forêt", gfx::BackdropMode::vista,
+         Color::rgb(0x6ee7a8), Color::rgb(0x9ae6b4),
+         Color::rgb(0x061412), Color::rgb(0x12322b),
+         Color::rgb(0x1d4d42), Color::rgb(0x0b211c),
+         Color::rgb(0x091d19),
+         0.18f, 0.0f, 0.0f, 0.0f},
+        // 3: Chill Lo-Fi (cozy amber & soft lavender drifting bokeh)
+        {"Chill Lo-Fi", gfx::BackdropMode::bokeh,
+         Color::rgb(0xffb86c), Color::rgb(0xb18cff),
+         Color::rgb(0x100c1e), Color::rgb(0x1e1535),
+         Color::rgb(0xffb86c), Color::rgb(0xb18cff),
+         Color::rgb(0x171129),
+         0.0f, 0.0f, 0.0f, 0.0f},
+        // 4: Aurore (slow polar aurora clouds & ice-cyan glow)
+        {"Aurore", gfx::BackdropMode::aurora,
+         Color::rgb(0x40d9ff), Color::rgb(0x1ee6a8),
+         Color::rgb(0x030814), Color::rgb(0x071a30),
+         Color::rgb(0x1ee6a8), Color::rgb(0x5c9cff),
+         Color::rgb(0x071526),
+         0.0f, 0.0f, 0.0f, 0.0f},
+    };
+    return kSkins[std::clamp(theme, 0, 4)];
+}
+
 Color cinema_accent(int theme)
 {
-    const std::uint32_t colors[]={0x45b8ff,0xb18cff,0x60d6a3,0xff9c78,0xf183b5};
-    return Color::rgb(colors[std::clamp(theme,0,4)]);
+    return theme_skin(theme).accent;
 }
 
 void apply_appearance(Frame &frame, const Settings &settings)
 {
-    if (!settings.theme && !settings.high_contrast)
-        return;
+    const ThemeSkin &skin = theme_skin(settings.theme);
+    const Color accent = skin.accent;
     const auto recolor = [&](float *c)
     {
         if (settings.high_contrast)
@@ -42,10 +83,14 @@ void apply_appearance(Frame &frame, const Settings &settings)
             if (c[3] > 0)
                 c[3] = 1;
         }
-        else if(c[2]>c[0]+.1f)
+        else if (c[2] > c[0] + 0.1f && c[2] > c[1] * 0.85f)
         {
-            const auto color=cinema_accent(settings.theme);const float value=c[2];
-            c[0]=color.r*value;c[1]=color.g*value;c[2]=color.b*value;
+            // Remap the base cyan/blue accent tones cleanly onto the active skin accent.
+            const float lum = std::max(c[0], std::max(c[1], c[2]));
+            const float strength = std::clamp((c[2] - c[0]) * 1.6f, 0.0f, 1.0f);
+            c[0] = c[0] * (1.0f - strength) + accent.r * lum * strength;
+            c[1] = c[1] * (1.0f - strength) + accent.g * lum * strength;
+            c[2] = c[2] * (1.0f - strength) + accent.b * lum * strength;
         }
     };
     for (auto *list : {&frame.scene, &frame.overlay})
@@ -59,7 +104,8 @@ void apply_appearance(Frame &frame, const Settings &settings)
             for (unsigned i = run.first; i < run.first + run.count; ++i)
             {
                 auto &item = instances[i];
-                if(item.extra[3]==4096.f)continue; // Theme swatches keep their own colours.
+                if (item.extra[3] == 4096.f)
+                    continue; // Theme swatches keep their own colours.
                 auto shape = static_cast<gfx::Shape>(static_cast<unsigned>(item.params[3]));
                 if (shape == gfx::Shape::image)
                 {
@@ -81,6 +127,24 @@ void apply_appearance(Frame &frame, const Settings &settings)
                 recolor(item.color_top);
                 recolor(item.color_bottom);
                 recolor(item.border_color);
+                if (!settings.high_contrast &&
+                    (shape == gfx::Shape::rounded_rect || shape == gfx::Shape::chamfer) &&
+                    item.rect[2] > 180.0f && item.rect[3] > 48.0f &&
+                    item.color_top[3] > 0.2f && item.color_top[3] < 0.92f)
+                {
+                    // Gently tint dark translucent glass cards so every screen adopts the theme atmosphere.
+                    const float max_rgb = std::max(item.color_top[0],
+                                                   std::max(item.color_top[1], item.color_top[2]));
+                    if (max_rgb < 0.25f)
+                    {
+                        item.color_top[0] = item.color_top[0] * 0.45f + skin.surface_tint.r * 0.55f;
+                        item.color_top[1] = item.color_top[1] * 0.45f + skin.surface_tint.g * 0.55f;
+                        item.color_top[2] = item.color_top[2] * 0.45f + skin.surface_tint.b * 0.55f;
+                        item.color_bottom[0] = item.color_bottom[0] * 0.45f + skin.surface_tint.r * 0.55f;
+                        item.color_bottom[1] = item.color_bottom[1] * 0.45f + skin.surface_tint.g * 0.55f;
+                        item.color_bottom[2] = item.color_bottom[2] * 0.45f + skin.surface_tint.b * 0.55f;
+                    }
+                }
                 if (settings.high_contrast &&
                     (shape == gfx::Shape::rounded_rect || shape == gfx::Shape::chamfer) &&
                     item.rect[2] > 6 && item.rect[3] > 6)
@@ -115,12 +179,19 @@ void apply_appearance(Frame &frame, const Settings &settings)
         frame.glass = false;
     }
     else
-        for (auto &color : frame.backdrop.colors)
-        {
-            float c[] = {color.r, color.g, color.b, color.a};
-            recolor(c);
-            color = {c[0], c[1], c[2], c[3]};
-        }
+    {
+        const float t = settings.reduced_motion ? 0.0f : frame.backdrop.time;
+        frame.backdrop.mode = skin.mode;
+        frame.backdrop.colors[0] = skin.sky0;
+        frame.backdrop.colors[1] = skin.sky1;
+        frame.backdrop.colors[2] = skin.sky2;
+        frame.backdrop.colors[3] = skin.sky3;
+        frame.backdrop.params[0] = skin.p0;
+        frame.backdrop.params[1] = skin.p1;
+        frame.backdrop.params[2] = skin.p2;
+        frame.backdrop.params[3] = skin.p3;
+        frame.backdrop.time = t;
+    }
 }
 
 ui::Theme dusk()
