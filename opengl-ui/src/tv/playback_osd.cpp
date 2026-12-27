@@ -1266,6 +1266,24 @@ ControlsModel PlaybackOsd::controls_model() const
     }
     hint(Button::options, "Menu");
     hint(Button::circle, "Back");
+    std::string quality;
+    if (video_w_ >= 3800 || video_h_ >= 2000)
+        quality = "4K";
+    else if (video_w_ >= 1900 || video_h_ >= 1000)
+        quality = "1080p";
+    else if (video_w_ >= 1200 || video_h_ >= 700)
+        quality = "720p";
+    if (video_hdr_ == 2)
+        quality += quality.empty() ? "HLG" : " · HLG";
+    else if (video_hdr_ == 1)
+        quality += quality.empty() ? "HDR10" : " · HDR10";
+    if (!quality.empty())
+    {
+        if (model.detail.empty())
+            model.detail = quality;
+        else
+            model.detail += "  ·  " + quality;
+    }
     return model;
 }
 
@@ -1444,6 +1462,13 @@ bool PlaybackOsd::draw(void *surface, std::size_t bytes, unsigned pitch, unsigne
                        unsigned hdr, bool buffering)
 {
     std::lock_guard lock(mutex_);
+    if (vw && vh && (vw != video_w_ || vh != video_h_ || hdr != video_hdr_))
+    {
+        video_w_ = vw;
+        video_h_ = vh;
+        video_hdr_ = hdr;
+        dirty_ = true;
+    }
     if (vw && vh && vw * 1000 / vh != frame_milli_)
     {
         frame_milli_ = vw * 1000 / vh;

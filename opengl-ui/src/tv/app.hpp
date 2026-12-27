@@ -301,7 +301,7 @@ class App
     bool language_first_launch_=false;
     int language_choice_=0;
     bool settings_advanced_=false;
-    int settings_focus_=0,settings_theme_focus_=0;
+    int settings_focus_=0,settings_theme_focus_=4;
     int form_top_ = -1; // the settings form's first focusable row
     // The backdrop leans toward the colour of the channel in focus.
     ui::SpringColor lean_;

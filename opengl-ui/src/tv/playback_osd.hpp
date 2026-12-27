@@ -147,6 +147,7 @@ class PlaybackOsd
     bool picking_ = false;
     unsigned option_focus_ = 0;
     unsigned frame_milli_ = 0; // the picture's shape, as last drawn
+    unsigned video_w_ = 0, video_h_ = 0, video_hdr_ = 0;
     std::optional<unsigned> picture_selection_;
     std::optional<std::uint32_t> subtitle_selection_;
     std::vector<std::shared_ptr<const iptv::SubtitleCue>> subtitle_cues_;

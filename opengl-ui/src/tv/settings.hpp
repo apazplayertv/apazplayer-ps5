@@ -24,7 +24,7 @@ struct Settings
     int interface_language = 0; // 0 follows console, 1..12 en/es/fr/de/it/pt/nl/ar/he/ja/zh/ru.
     bool language_chosen = false; // First-launch language picker already completed.
     std::string language_prompt_version; // App version for which startup language picker was confirmed.
-    int theme = 0;              // 0 Ocean, 1 Violet, 2 Forest, 3 Sunset, 4 Rose
+    int theme = 4;              // 0 Vice Sunset, 1 Tropical, 2 Zen Forêt, 3 Chill Lo-Fi, 4 Aurore (default), 5 Noir OLED, 6 Obsidian Or, 7 Cinéma Rouge
     bool larger_text = false;
     bool high_contrast = false;
     int screensaver_minutes = 5; // 0 disables; supported delays 1, 5, 10

@@ -38,7 +38,7 @@ Settings load_settings(const std::string &data_dir)
             settings.subtitle_color = value >= 0 && value <= 4 ? value : 0;
         else if (std::sscanf(line, "interface_language=%d", &value) == 1)
         {
-            settings.interface_language = value >= 0 && value <= 12 ? value : 0;
+            settings.interface_language = value >= 0 && value <= 14 ? value : 0;
             if (settings.interface_language != 0)
                 settings.language_chosen = true;
         }
@@ -52,7 +52,7 @@ Settings load_settings(const std::string &data_dir)
             settings.language_prompt_version = std::move(val);
         }
         else if (std::sscanf(line, "theme=%d", &value) == 1)
-            settings.theme = value >= 0 && value <= 4 ? value : 0;
+            settings.theme = value >= 0 && value <= 7 ? value : 4;
         else if (std::sscanf(line, "larger_text=%d", &value) == 1)
             settings.larger_text = value != 0;
         else if (std::sscanf(line, "high_contrast=%d", &value) == 1)
@@ -116,13 +116,13 @@ bool save_settings(const std::string &data_dir, const Settings &settings)
                  std::clamp(settings.preferred_subtitle_language, 0, 12),
                  settings.auto_next_episode ? 1 : 0);
     std::fprintf(file, "interface_language=%d\nlanguage_chosen=%d\n",
-                 std::clamp(settings.interface_language, 0, 12),
+                 std::clamp(settings.interface_language, 0, 14),
                  settings.language_chosen ? 1 : 0);
     if (!settings.language_prompt_version.empty())
         std::fprintf(file, "language_prompt_version=%s\n",
                      settings.language_prompt_version.c_str());
     std::fprintf(file, "theme=%d\nlarger_text=%d\nhigh_contrast=%d\nscreensaver_minutes=%d\n",
-                 std::clamp(settings.theme, 0, 4), settings.larger_text ? 1 : 0,
+                 std::clamp(settings.theme, 0, 7), settings.larger_text ? 1 : 0,
                  settings.high_contrast ? 1 : 0,
                  settings.screensaver_minutes == 0 || settings.screensaver_minutes == 1 ||
                          settings.screensaver_minutes == 10

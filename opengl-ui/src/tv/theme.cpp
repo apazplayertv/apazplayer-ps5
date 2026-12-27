@@ -26,7 +26,7 @@ bool load_menu_font(std::string data, gfx::Font &font, bool larger)
 
 const ThemeSkin &theme_skin(int theme)
 {
-    static const ThemeSkin kSkins[5] = {
+    static const ThemeSkin kSkins[8] = {
         // 0: Vice Sunset (calm cinematic Miami dusk sunset gradient — no scrolling grid)
         {"Vice Sunset", gfx::BackdropMode::gradient,
          Color::rgb(0xff5fa2), Color::rgb(0x00e5ff),
@@ -55,15 +55,36 @@ const ThemeSkin &theme_skin(int theme)
          Color::rgb(0xffb86c), Color::rgb(0xb18cff),
          Color::rgb(0x171129),
          0.0f, 0.0f, 0.0f, 0.0f},
-        // 4: Aurore (slow polar aurora clouds & ice-cyan glow)
+        // 4: Aurore (default — slow polar aurora clouds & ice-cyan glow)
         {"Aurore", gfx::BackdropMode::aurora,
          Color::rgb(0x40d9ff), Color::rgb(0x1ee6a8),
          Color::rgb(0x030814), Color::rgb(0x071a30),
          Color::rgb(0x1ee6a8), Color::rgb(0x5c9cff),
          Color::rgb(0x071526),
          0.0f, 0.0f, 0.0f, 0.0f},
+        // 5: Noir OLED (pure deep black with crisp ice-blue accent, zero halo)
+        {"Noir OLED", gfx::BackdropMode::gradient,
+         Color::rgb(0x38bdf8), Color::rgb(0x7dd3fc),
+         Color::rgb(0x000000), Color::rgb(0x0a0d12),
+         Color::rgb(0x0e1726), Color::rgb(0x05070a),
+         Color::rgb(0x0c0f15),
+         0.0f, 0.0f, 0.0f, 0.0f},
+        // 6: Obsidian Or (dark cinema charcoal with warm champagne gold accent)
+        {"Obsidian Or", gfx::BackdropMode::bokeh,
+         Color::rgb(0xf5c16c), Color::rgb(0xe8a849),
+         Color::rgb(0x09090b), Color::rgb(0x1a150e),
+         Color::rgb(0xf5c16c), Color::rgb(0xc88a32),
+         Color::rgb(0x141210),
+         0.0f, 0.0f, 0.0f, 0.0f},
+        // 7: Cinéma Rouge (deep burgundy night with vibrant crimson accent)
+        {"Cinéma Rouge", gfx::BackdropMode::gradient,
+         Color::rgb(0xff4d6d), Color::rgb(0xff8fa3),
+         Color::rgb(0x0d0609), Color::rgb(0x2a0a14),
+         Color::rgb(0xff4d6d), Color::rgb(0x9d174d),
+         Color::rgb(0x1a0b10),
+         0.0f, 0.0f, 0.0f, 0.0f},
     };
-    return kSkins[std::clamp(theme, 0, 4)];
+    return kSkins[std::clamp(theme, 0, 7)];
 }
 
 Color cinema_accent(int theme)

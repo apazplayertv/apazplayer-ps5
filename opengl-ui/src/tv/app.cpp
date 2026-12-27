@@ -111,14 +111,15 @@ std::vector<std::string> clock_choices(bool off)
 constexpr const char *kTabNames[] = {"Home",    "Live TV",  "On demand", "Favorites",
                                      "Sources", "Settings", "About", "Series", "Categories"};
 constexpr int kNavigation[] = {0,1,2,7,3,4,5};
-constexpr int kQuickLanguages[]={1,3,2,6,4,5,7,8,10,11,12,0};
-constexpr int kQuickLanguageCount=12;
+constexpr int kQuickLanguages[]={1,3,2,6,4,5,7,8,10,11,12,13,14,0};
+constexpr int kQuickLanguageCount=14;
 const char *language_name(int choice)
 {
     switch(choice){case 1:return "English";case 2:return "Español";case 3:return "Français";
         case 4:return "Deutsch";case 5:return "Italiano";case 6:return "Português";
         case 7:return "Nederlands";case 8:return "العربية";case 9:return "עברית";
         case 10:return "日本語";case 11:return "中文";case 12:return "Русский";
+        case 13:return "Polski";case 14:return "Türkçe";
         default:return tr("System language");}
 }
 
@@ -331,10 +332,14 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     form_
         .add_choice(kRowLanguage, tr("Interface language"),
                     {tr("System language"), "English", "Español", "Français", "Deutsch", "Italiano",
-                     "Português", "Nederlands", "العربية", "עברית", "日本語", "中文", "Русский"},
+                     "Português", "Nederlands", "العربية", "עברית", "日本語", "中文", "Русский",
+                     "Polski", "Türkçe"},
                     settings.interface_language)
         .description = tr("Restart to apply language");
-    form_.add_choice(kRowTheme, tr("Theme"), {tr("Vice Sunset"), tr("Tropical"), tr("Zen Forêt"), tr("Chill Lo-Fi"), tr("Aurore")}, settings.theme);
+    form_.add_choice(kRowTheme, tr("Theme"),
+                     {tr("Vice Sunset"), tr("Tropical"), tr("Zen Forêt"), tr("Chill Lo-Fi"),
+                      tr("Aurore"), tr("Noir OLED"), tr("Obsidian Or"), tr("Cinéma Rouge")},
+                     settings.theme);
     form_.add_toggle(kRowLargeText, tr("Larger text"), settings.larger_text).description =
         tr("25% larger text. Takes effect the next time the menu opens.");
     form_.add_toggle(kRowContrast, tr("High contrast"), settings.high_contrast);
@@ -387,6 +392,10 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
                 language_choice_ = 9;
             else if (active_lang == "ru")
                 language_choice_ = 10;
+            else if (active_lang == "pl")
+                language_choice_ = 11;
+            else if (active_lang == "tr")
+                language_choice_ = 12;
         }
         set_interface_language(static_cast<unsigned>(kQuickLanguages[language_choice_]));
         tabs_.set_tabs({{tr("Accueil")},{tr("TV en direct")},{tr("Films")},{tr("Séries")},{tr("Ma liste")},{tr("Sources")},{tr("Paramètres")}});
@@ -911,7 +920,12 @@ bool App::screen_at_top() const
     case kCategories:
         return categories_.at_top();
     case kSettings:
-        return settings_advanced_ ? form_.focus() <= form_top_ : settings_focus_==0;
+        if (settings_advanced_)
+            return form_.focus() <= form_top_;
+        if (settings_focus_ != 0)
+            return false;
+        return settings_theme_focus_ == 4 || settings_theme_focus_ == 5 ||
+               settings_theme_focus_ == 6 || settings_theme_focus_ == 7;
     default:
         return true;
     }
@@ -1883,7 +1897,7 @@ void App::draw_status(ui::Canvas &canvas) const
         break;
     }
     const float bar_base_y = kHeaderY + 7.0f;
-    const float bar_x0 = 1625.0f;
+    const float bar_x0 = 1626.5f;
     const float bar_w = 4.0f;
     const float bar_gap = 3.0f;
     const float bar_h[3] = {8.0f, 14.0f, 20.0f};
@@ -1941,13 +1955,41 @@ void App::draw_header(ui::Canvas &canvas) const
 
 void App::handle_settings_home(const InputFrame &input,ui::Feedback &feedback)
 {
-    if(input.nav==Direction::up)settings_focus_=std::max(0,settings_focus_-1);
-    if(input.nav==Direction::down)settings_focus_=std::min(9,settings_focus_+1);
-    if(settings_focus_==0&&(input.nav==Direction::left||input.nav==Direction::right))
+    constexpr int kThemeOrder[8] = {4, 5, 6, 7, 3, 1, 2, 0};
+    if (settings_focus_ == 0)
     {
-        const int order[]={0,1,2,3,4};int at=0;
-        for(int i=0;i<5;++i)if(order[i]==settings_theme_focus_)at=i;
-        at=std::clamp(at+(input.nav==Direction::left?-1:1),0,4);settings_theme_focus_=order[at];
+        int at = 0;
+        for (int i = 0; i < 8; ++i)
+            if (kThemeOrder[i] == settings_theme_focus_)
+                at = i;
+        if (input.nav == Direction::left && (at % 4) > 0)
+        {
+            settings_theme_focus_ = kThemeOrder[at - 1];
+            return;
+        }
+        if (input.nav == Direction::right && (at % 4) < 3)
+        {
+            settings_theme_focus_ = kThemeOrder[at + 1];
+            return;
+        }
+        if (input.nav == Direction::up && at >= 4)
+        {
+            settings_theme_focus_ = kThemeOrder[at - 4];
+            return;
+        }
+        if (input.nav == Direction::down)
+        {
+            if (at < 4)
+                settings_theme_focus_ = kThemeOrder[at + 4];
+            else
+                settings_focus_ = 1;
+            return;
+        }
+    }
+    else
+    {
+        if (input.nav == Direction::up) settings_focus_ = std::max(0, settings_focus_ - 1);
+        if (input.nav == Direction::down) settings_focus_ = std::min(9, settings_focus_ + 1);
     }
     if((input.is_pressed(Action::confirm)&&settings_focus_==9)||input.is_pressed(Action::north))
     {
@@ -1983,24 +2025,24 @@ void App::draw_language_picker(ui::Canvas &canvas) const
     const bool is_cjk = active_lang == "ja" || active_lang == "zh";
     const char *check_mark = is_cjk ? "[OK]" : "✓";
     draw.rounded_rect({0,0,1920,1080},0,tone::night.with_alpha(.91f));
-    draw.bordered_rect({390,148,1140,784},20,tone::panel,1,theme.outline);
-    ui::text(draw,fonts.semibold,tr("Choisir la langue"),434,206,36,theme.text);
-    ui::text(draw,fonts.regular,tr("Appliquée immédiatement"),434,244,21,theme.text_muted);
+    draw.bordered_rect({390,169,1140,742},20,tone::panel,1,theme.outline);
+    ui::text(draw,fonts.semibold,tr("Choisir la langue"),430,227,36,theme.text);
+    ui::text(draw,fonts.regular,tr("Appliquée immédiatement"),430,263,21,theme.text_muted);
     for(int i=0;i<kQuickLanguageCount;++i)
     {
         const int col = i % 2;
         const int r = i / 2;
-        const Rect row{430.f + col * 542.f, 278.f + r * 84.f, 518.f, 70.f};
+        const Rect row{430.f + col * 542.f, 297.f + r * 76.f, 518.f, 64.f};
         if(i==language_choice_)draw.bordered_rect(row,10,tone::accent.with_alpha(.16f),2,tone::accent);
         else draw.bordered_rect(row,10,tone::night.with_alpha(.35f),1,theme.outline.with_alpha(.55f));
         const std::string name=language_name(kQuickLanguages[i]);const auto &face=face_for(fonts,fonts.semibold,name);
-        ui::text(draw,face,readable(face,name),row.x+26.f,row.y+45.f,26,theme.text);
+        ui::text(draw,face,readable(face,name),row.x+26.f,row.y+42.f,26,theme.text);
         if(shared_.settings.interface_language==kQuickLanguages[i])
-            ui::text(draw,fonts.semibold,check_mark,row.x+row.w-(is_cjk ? 72.f : 44.f),row.y+45.f,is_cjk ? 20 : 25,tone::accent);
+            ui::text(draw,fonts.semibold,check_mark,row.x+row.w-(is_cjk ? 72.f : 44.f),row.y+42.f,is_cjk ? 20 : 25,tone::accent);
     }
     ui::text(draw,fonts.regular,
              language_first_launch_ ? tr("Croix · Enregistrer") : tr("Croix · Enregistrer     Rond · Annuler"),
-             434,888,21,theme.text_muted);
+             430,871,21,theme.text_muted);
 }
 
 void App::draw_settings(ui::Canvas &canvas) const
@@ -2087,24 +2129,37 @@ void App::draw_settings(ui::Canvas &canvas) const
         // Full-app atmospheric theme cards (middle)
         ui::text(draw,fonts.semibold,tr("Thème & ambiance"),appearance.x+26.0f,appearance.y+45.0f,26,theme.text);
         ui::text(draw,fonts.regular,tr("Transforme toute l’application (fond animé & couleurs)."),appearance.x+26.0f,appearance.y+79.0f,17.5f,theme.text_muted);
-        const int order[]={0,1,2,3,4};
-        const char *names[]={tr("Vice"),tr("Tropical"),tr("Zen"),tr("Chill"),tr("Aurore")};
-        for(int i=0;i<5;++i)
+        const int order[8] = {4, 5, 6, 7, 3, 1, 2, 0};
+        const char *names[8] = {tr("Aurore"), tr("Noir OLED"), tr("Obsidian Or"), tr("Cinéma"),
+                                tr("Chill"),  tr("Tropical"),  tr("Zen"),         tr("Vice")};
+        for (int i = 0; i < 8; ++i)
         {
-            const int id=order[i];
-            const ThemeSkin &skin=theme_skin(id);
-            const Rect box{appearance.x+26.0f+i*110.f,appearance.y+117.0f,98,130};
-            const bool focused=settings_focus_==0&&settings_theme_focus_==id;
-            draw.bordered_rect(box,11,tone::night,focused?3:1,focused?skin.accent:theme.outline);
-            auto &instances=const_cast<std::vector<gfx::Instance>&>(draw.instances());
-            instances.back().extra[3]=4096;
-            // Two-tone mini preview: sky atmosphere on top + glowing accent bar below
-            draw.rounded_rect({box.x+10,box.y+14,78,28},6,skin.sky1);
-            instances.back().extra[3]=4096;
-            draw.rounded_rect({box.x+10,box.y+44,78,12},4,skin.accent);
-            instances.back().extra[3]=4096;
-            ui::text(draw,fonts.semibold,names[i],box.cx(),box.y+88,18,theme.text,gfx::Align::center);
-            if(shared_.settings.theme==id)ui::text(draw,fonts.semibold,"✓",box.cx(),box.y+116,19,skin.accent,gfx::Align::center);
+            const int id = order[i];
+            const int col = i % 4;
+            const int row_i = i / 4;
+            const ThemeSkin &skin = theme_skin(id);
+            const Rect box{appearance.x + 24.0f + col * 139.0f,
+                           appearance.y + 106.0f + row_i * 80.0f, 129.0f, 66.0f};
+            const bool focused = settings_focus_ == 0 && settings_theme_focus_ == id;
+            const bool active = shared_.settings.theme == id;
+            draw.bordered_rect(box, 10, active ? skin.accent.with_alpha(0.14f) : tone::night,
+                               focused ? 2.5f : 1.0f,
+                               focused ? skin.accent : (active ? skin.accent.with_alpha(0.55f) : theme.outline));
+            auto &instances = const_cast<std::vector<gfx::Instance>&>(draw.instances());
+            instances.back().extra[3] = 4096;
+            // Compact vertical two-tone swatch on the left
+            draw.rounded_rect({box.x + 10.0f, box.y + 13.0f, 16.0f, 22.0f}, 4.0f, skin.sky1);
+            instances.back().extra[3] = 4096;
+            draw.rounded_rect({box.x + 10.0f, box.y + 39.0f, 16.0f, 14.0f}, 4.0f, skin.accent);
+            instances.back().extra[3] = 4096;
+            const float label_x = box.x + 34.0f;
+            const float label_w = active ? 70.0f : 86.0f;
+            ui::text(draw, fonts.semibold,
+                     fonts.semibold.font->fit(names[i], 14.5f, label_w),
+                     label_x, box.y + 38.0f, 14.5f, theme.text);
+            if (active)
+                ui::text(draw, fonts.semibold, "✓", box.x + box.w - 12.0f, box.y + 39.0f,
+                         15.0f, skin.accent, gfx::Align::right);
         }
 
         ui::text(draw,fonts.semibold,tr("Votre espace"),1240,space.y+47.0f,28,theme.text);

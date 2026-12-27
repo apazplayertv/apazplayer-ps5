@@ -14,7 +14,7 @@ namespace
 std::atomic<unsigned> selected{0};
 unsigned console_index = 0;
 constexpr bool kRtlReady = true;
-constexpr const char *codes[] = {"en", "es", "fr", "de", "it", "pt", "nl", "ar", "he", "ja", "zh", "ru"};
+constexpr const char *codes[] = {"en", "es", "fr", "de", "it", "pt", "nl", "ar", "he", "ja", "zh", "ru", "pl", "tr"};
 } // namespace
 
 void set_console_language(int language)
@@ -51,6 +51,12 @@ void set_console_language(int language)
     case 8:
         index = 11; // Russian
         break;
+    case 16:
+        index = 12; // Polish
+        break;
+    case 19:
+        index = 13; // Turkish
+        break;
     case 10:
     case 11:
         index = 10; // Chinese (Traditional & Simplified -> Simplified UI)
@@ -68,7 +74,7 @@ void set_console_language(int language)
 void set_interface_language(unsigned choice)
 {
     const unsigned index = choice ? choice - 1 : console_index;
-    selected.store(index < 12 && (index < 7 || index >= 9 || kRtlReady) ? index : 0);
+    selected.store(index < 14 && (index < 7 || index >= 9 || kRtlReady) ? index : 0);
 }
 bool interface_rtl()
 {
@@ -87,7 +93,7 @@ const char *tr(const char *english)
     if (!english)
         return "";
     // Cinema screens use their original French labels as stable keys.
-    static const std::map<std::string_view, std::array<const char *, 10>, std::less<>> cinema = {
+    static const std::map<std::string_view, std::array<const char *, 12>, std::less<>> cinema = {
 #include "tv/translations_cinema.inc"
     };
     if (const auto found = cinema.find(english); found != cinema.end())
@@ -103,6 +109,8 @@ const char *tr(const char *english)
                              : index == 3  ? 7
                              : index == 4  ? 8
                              : index == 6  ? 9
+                             : index == 12 ? 10
+                             : index == 13 ? 11
                                            : 0];
     }
     if (index == 9)
@@ -128,6 +136,22 @@ const char *tr(const char *english)
         };
         const auto found = ru_entries.find(english);
         return found == ru_entries.end() ? english : found->second;
+    }
+    if (index == 12)
+    {
+        static const std::map<std::string_view, const char *, std::less<>> pl_entries = {
+#include "tv/translations_pl.inc"
+        };
+        const auto found = pl_entries.find(english);
+        return found == pl_entries.end() ? english : found->second;
+    }
+    if (index == 13)
+    {
+        static const std::map<std::string_view, const char *, std::less<>> tr_entries = {
+#include "tv/translations_tr.inc"
+        };
+        const auto found = tr_entries.find(english);
+        return found == tr_entries.end() ? english : found->second;
     }
     if (!index)
         return english;

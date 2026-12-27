@@ -36,8 +36,8 @@ constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.48";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.48 PS5";
+constexpr const char *kAppVersion = "1.0.49";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.49 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -58,6 +58,11 @@ ptv::platform::NetworkState g_network_state;
 std::vector<ptv::platform::RemotePlaylist> g_pending_playlists;
 std::string g_pending_library_sync;
 
+int g_net_samples_ms[3] = {0, 0, 0};
+int g_net_sample_count = 0;
+int g_net_sample_idx = 0;
+int g_net_fail_streak = 0;
+
 void record_network_sample(CURL *easy, CURLcode rc, long http_code)
 {
     double connect_s = 0.0;
@@ -67,28 +72,34 @@ void record_network_sample(CURL *easy, CURLcode rc, long http_code)
         curl_easy_getinfo(easy, CURLINFO_CONNECT_TIME, &connect_s);
         curl_easy_getinfo(easy, CURLINFO_TOTAL_TIME, &total_s);
     }
-    ptv::platform::NetworkState net;
+    const std::lock_guard<std::mutex> guard(g_lock);
     if (rc == CURLE_OK && http_code > 0)
     {
+        g_net_fail_streak = 0;
         const bool has_connect = connect_s > 0.0;
         const double sample_s = has_connect ? connect_s : total_s;
         const int ms = static_cast<int>(sample_s * 1000.0 + 0.5);
-        net.latency_ms = ms;
-        if (has_connect)
-            net.quality = (ms <= 150) ? ptv::platform::NetworkQuality::good
-                        : (ms <= 450) ? ptv::platform::NetworkQuality::medium
-                                      : ptv::platform::NetworkQuality::weak;
-        else
-            net.quality = (ms <= 600)  ? ptv::platform::NetworkQuality::good
-                        : (ms <= 1500) ? ptv::platform::NetworkQuality::medium
-                                       : ptv::platform::NetworkQuality::weak;
+        // Normalize total-time samples onto the same scale as connect-time samples.
+        const int norm_ms = has_connect ? ms : (ms / 4);
+        g_net_samples_ms[g_net_sample_idx] = norm_ms;
+        g_net_sample_idx = (g_net_sample_idx + 1) % 3;
+        if (g_net_sample_count < 3)
+            ++g_net_sample_count;
+        int sum = 0;
+        for (int i = 0; i < g_net_sample_count; ++i)
+            sum += g_net_samples_ms[i];
+        const int avg_ms = sum / g_net_sample_count;
+        g_network_state.latency_ms = ms;
+        g_network_state.quality = (avg_ms <= 150) ? ptv::platform::NetworkQuality::good
+                                : (avg_ms <= 450) ? ptv::platform::NetworkQuality::medium
+                                                  : ptv::platform::NetworkQuality::weak;
     }
     else
     {
-        net.quality = ptv::platform::NetworkQuality::offline;
+        ++g_net_fail_streak;
+        if (g_net_fail_streak >= 2 || g_net_sample_count == 0)
+            g_network_state.quality = ptv::platform::NetworkQuality::offline;
     }
-    const std::lock_guard<std::mutex> guard(g_lock);
-    g_network_state = net;
 }
 bool g_playlists_ready = false;
 bool g_library_sync_ready = false;
@@ -892,7 +903,8 @@ void *handshake_worker(void *)
     {
         const std::string l(raw_lang);
         if (l == "fr" || l == "en" || l == "es" || l == "pt" || l == "ar" ||
-            l == "ja" || l == "zh" || l == "ru" || l == "de" || l == "it" || l == "nl")
+            l == "ja" || l == "zh" || l == "ru" || l == "de" || l == "it" || l == "nl" ||
+            l == "pl" || l == "tr")
             panel_lang = l;
     }
     char counts_buf[256];
