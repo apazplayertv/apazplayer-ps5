@@ -618,22 +618,46 @@ int ReadMedia(const MediaInput &input, const MediaOutput &output, std::string *e
     if (video < 0)
         return fail("This video needs an H.264 or HEVC video track.");
     // Always prefer normal (non-AD / non-commentary) tracks, then default tracks, across MP4/MKV/HLS.
+    // Some providers omit AV_DISPOSITION_VISUAL_IMPAIRED and only label the track title.
+    const auto is_aux_audio = [&](int stream_idx) -> bool
+    {
+        const auto *st = r.demux->streams[stream_idx];
+        if ((st->disposition & AV_DISPOSITION_VISUAL_IMPAIRED) ||
+            (st->disposition & AV_DISPOSITION_COMMENT))
+            return true;
+        const auto check_tag = [](const char *raw) -> bool
+        {
+            if (!raw || !*raw)
+                return false;
+            std::string s;
+            for (const unsigned char *p = reinterpret_cast<const unsigned char *>(raw); *p && s.size() < 128; ++p)
+                s.push_back(static_cast<char>(std::tolower(*p)));
+            static constexpr const char *kNeedles[] = {
+                "audio description", "audiodescription", "audiodeskription", "descriptive",
+                "visual impaired", "visually impaired", "vision impaired", "commentary",
+                "kommentar", "narration", "narrator", "erzähler", "erzahler", "blind",
+                "for the blind", "ad -", "- ad", "[ad]", "(ad)"};
+            for (const char *n : kNeedles)
+                if (s.find(n) != std::string::npos)
+                    return true;
+            return s == "ad";
+        };
+        if (const auto *t = av_dict_get(st->metadata, "title", nullptr, 0); t && check_tag(t->value))
+            return true;
+        if (const auto *c = av_dict_get(st->metadata, "comment", nullptr, 0); c && check_tag(c->value))
+            return true;
+        return false;
+    };
     std::stable_sort(tracks.begin(), tracks.end(),
                      [&](int a, int b)
                      {
-                         const auto da = r.demux->streams[a]->disposition;
-                         const auto db = r.demux->streams[b]->disposition;
-                         const int a_aux =
-                             ((da & AV_DISPOSITION_VISUAL_IMPAIRED) ? 1 : 0) |
-                             ((da & AV_DISPOSITION_COMMENT) ? 1 : 0);
-                         const int b_aux =
-                             ((db & AV_DISPOSITION_VISUAL_IMPAIRED) ? 1 : 0) |
-                             ((db & AV_DISPOSITION_COMMENT) ? 1 : 0);
+                         const bool a_aux = is_aux_audio(a);
+                         const bool b_aux = is_aux_audio(b);
                          if (a_aux != b_aux)
-                             return a_aux < b_aux;
-                         const int a_def = (da & AV_DISPOSITION_DEFAULT) ? 1 : 0;
-                         const int b_def = (db & AV_DISPOSITION_DEFAULT) ? 1 : 0;
-                         return a_def > b_def;
+                             return !a_aux;
+                         const bool a_def = (r.demux->streams[a]->disposition & AV_DISPOSITION_DEFAULT) != 0;
+                         const bool b_def = (r.demux->streams[b]->disposition & AV_DISPOSITION_DEFAULT) != 0;
+                         return a_def && !b_def;
                      });
     const auto *v = r.demux->streams[video]->codecpar;
     if (v->width <= 0 || v->height <= 0 || v->width > 3840 || v->height > 2160)

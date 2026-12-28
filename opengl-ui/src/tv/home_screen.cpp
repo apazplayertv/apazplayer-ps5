@@ -411,8 +411,8 @@ void HomeScreen::details(ui::Canvas &canvas) const
     const bool can_fav = detail_item_.cinema_kind >= 0 && detail_item_.cinema_kind <= 2;
     if(is_resume)
     {
-        const char *labels[3] = {tr("▶  Reprendre"), tr("↺  Recommencer"), tr("✕  Retirer")};
-        const float widths[3] = {245.f, 265.f, 200.f};
+        const char *labels[3] = {tr("▶  Reprendre"), tr("↺  Recommencer"), tr("×  Retirer")};
+        const float widths[3] = {225.f, 245.f, 185.f};
         float bx = 680.f;
         for(int i=0;i<3;++i)
         {
@@ -420,11 +420,11 @@ void HomeScreen::details(ui::Canvas &canvas) const
             const bool active = detail_action_ == i;
             draw.rounded_rect(btn, 10, active ? tone::accent : tone::panel_lit);
             if(active) draw.bordered_rect(btn.inset(-4), 13, kClear, 2, kWhite);
-            ui::text(draw, fonts.semibold, labels[i], btn.cx(), btn.y+36, 22,
+            ui::text(draw, fonts.semibold, labels[i], btn.cx(), btn.y+36, 21,
                      active ? tone::ink : shared_.theme.text, gfx::Align::center);
-            bx += widths[i] + 16.f;
+            bx += widths[i] + 14.f;
         }
-        ui::text(draw,fonts.regular,tr("Rond · Fermer"),1580,835,20,shared_.theme.text_muted,gfx::Align::right);
+        ui::text(draw,fonts.regular,tr("Rond · Fermer"),1580,835,19,shared_.theme.text_muted,gfx::Align::right);
     }
     else
     {

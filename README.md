@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.59`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.60`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.59` (`contentVersion: 01.000.059`) |
+| Version actuelle | `1.0.60` (`contentVersion: 01.000.060`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.60`** | **Traduction intégrale (100 % des 168 chaînes manquantes)** dans les 12 langues sur *Sources*, *Reprendre la lecture*, *Paramètres*, *Trakt*, *Partage*, *VOD* et *OSD* ; correction du glyphe `×` et de l'espacement du bouton *Retirer* ; détection étendue des pistes **Audiodescription** par titre/métadonnées (`AD`, `Audiodeskription`, `Commentary`, `Erzähler`). |
 | **`1.0.59`** | Sélection intelligente de la piste audio par défaut (MP4 / MKV / HLS) : priorise automatiquement les pistes audio normales avant les pistes **Audiodescription** (`visual_impaired`) ou **Commentaires** (`comment`), puis les pistes marquées `default`. |
 | **`1.0.58`** | En-tête de navigation épuré (sans rectangle, léger dégradé fondu vertical), rétablissement du **tri alphabétique des catégories**, traductions complètes (12 langues) sur les boutons/hints de la fiche détaillée et des favoris, et correction de l'affichage des caractères allemands/espagnols/portugais (`ß`, `ü`, `ä`, `ñ`, `é`) dans le menu de lecture. |
 | **`1.0.57`** | Déduplication des séries dans *Reprendre la lecture* (1 seule carte par série avec le dernier épisode regardé, suppression propre de toute la série avec **Retirer**) et optimisation majeure de vitesse dans les très gros catalogues (100k–174k+ films) pour éliminer les freezes lors des rafraîchissements et changements de menus. |
