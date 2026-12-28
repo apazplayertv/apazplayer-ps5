@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <unordered_map>
 #include <set>
 #include <cstdlib>
 #include <iterator>
@@ -144,8 +145,10 @@ void VodScreen::sync()
     else
     {
         const auto &catalog = vod.catalog();
-        std::map<std::string, std::string> categories;
+        const bool need_meta_filter = !view.vod_genre.empty() || !view.vod_year.empty();
+        std::unordered_map<std::string, std::string> categories;
         std::vector<Row> items;
+        items.reserve(std::min<std::size_t>(catalog.size(), 200000u));
         for (unsigned i = 0; i < catalog.size(); ++i)
         {
             const auto item = catalog[i];
@@ -154,14 +157,19 @@ void VodScreen::sync()
             if (!view.vod_category.empty() &&
                 !category_belongs(item.group_title, view.vod_category))
                 continue;
-            const auto &details = vod.details(item.id);
-            const auto genres = vod_genres(details.genre);
-            if ((!view.vod_genre.empty() &&
-                 std::find(genres.begin(), genres.end(), view.vod_genre) == genres.end()) ||
-                (!view.vod_year.empty() && details.year != view.vod_year))
-                continue;
-            const bool searching =
-                !view.vod_query.empty() || !view.vod_genre.empty() || !view.vod_year.empty();
+            if (need_meta_filter)
+            {
+                const auto &details = vod.details(item.id);
+                if (!view.vod_year.empty() && details.year != view.vod_year)
+                    continue;
+                if (!view.vod_genre.empty())
+                {
+                    const auto genres = vod_genres(details.genre);
+                    if (std::find(genres.begin(), genres.end(), view.vod_genre) == genres.end())
+                        continue;
+                }
+            }
+            const bool searching = !view.vod_query.empty() || need_meta_filter;
             if (!searching && !view.vod_all)
             {
                 auto child = category_trim(item.group_title);
@@ -174,7 +182,7 @@ void VodScreen::sync()
                 }
             }
             if (!model.category_hidden(item.group_title) &&
-                contains_nocase(item.name, view.vod_query))
+                (view.vod_query.empty() || contains_nocase(item.name, view.vod_query)))
                 items.push_back({Kind::item, std::string(item.name), {}, i});
         }
         const bool plain = !view.vod_all && view.vod_query.empty() && view.vod_genre.empty() &&
@@ -210,56 +218,84 @@ void VodScreen::sync()
         const bool episodes = view.vod_kind == static_cast<int>(VodKind::episodes);
         const bool demote_8k =
             !episodes && !is_8k_label(view.vod_category) && !is_8k_label(view.vod_query);
-        const auto is_8k_row = [&](const Row &row)
+        // Precompute sort keys once per item so std::stable_sort avoids millions of
+        // hash-map lookups, is_8k scans, and strtof parses on large (100k+) catalogs.
+        struct SortMeta
         {
-            const auto ch = catalog[row.item];
-            return is_8k_label(ch.name) || is_8k_label(ch.group_title);
+            unsigned pos = 0;
+            std::uint32_t added = 0;
+            float rating = 0.0f;
+            std::string_view year{};
+            bool is_8k = false;
         };
-        std::stable_sort(items.begin(), items.end(),
-                         [&](const Row &left, const Row &right)
-                         {
-                             if (demote_8k && (view.vod_sort == 0 || view.vod_sort == 1))
+        if (items.size() > 1)
+        {
+            std::vector<SortMeta> meta(items.size());
+            const bool need_8k = demote_8k && (view.vod_sort == 0 || view.vod_sort == 1);
+            const bool need_added = view.vod_sort == 0 && !episodes;
+            const bool need_year = view.vod_sort == 4;
+            const bool need_rating = view.vod_sort == 5;
+            for (unsigned idx = 0; idx < items.size(); ++idx)
+            {
+                const auto ch = catalog[items[idx].item];
+                SortMeta m;
+                m.pos = idx;
+                if (need_8k)
+                    m.is_8k = is_8k_label(ch.name) || is_8k_label(ch.group_title);
+                if (need_added)
+                    m.added = vod.added(items[idx].item);
+                if (need_year || need_rating)
+                {
+                    const auto &d = vod.details(ch.id);
+                    if (need_year)
+                        m.year = d.year;
+                    if (need_rating && !d.rating.empty())
+                        m.rating = std::strtof(d.rating.c_str(), nullptr);
+                }
+                meta[idx] = m;
+            }
+            std::stable_sort(meta.begin(), meta.end(),
+                             [&](const SortMeta &left, const SortMeta &right)
                              {
-                                 const bool l8k = is_8k_row(left);
-                                 const bool r8k = is_8k_row(right);
-                                 if (l8k != r8k)
-                                     return !l8k;
-                             }
-                             // Sort 1 is Provider order: keep exact catalog order (after 8K demotion).
-                             if (view.vod_sort == 1 && !episodes)
-                                 return false;
-                             const auto &a = vod.details(catalog[left.item].id);
-                             const auto &b = vod.details(catalog[right.item].id);
-                             // Sort 0 is Recently added: newest first, ties keep provider order,
-                             // undated (0) follow by title.
-                             if (view.vod_sort == 0 && !episodes)
-                             {
-                                 const auto older = vod.added(left.item);
-                                 const auto newer = vod.added(right.item);
-                                 if (older != newer)
-                                     return older > newer;
-                                 if (older)
+                                 if (need_8k && left.is_8k != right.is_8k)
+                                     return !left.is_8k;
+                                 // Sort 1 is Provider order: keep exact catalog order (after 8K demotion).
+                                 if (view.vod_sort == 1 && !episodes)
                                      return false;
-                             }
-                             if (view.vod_sort == 3)
-                                 return left.text > right.text;
-                             if (view.vod_sort == 4 && a.year != b.year)
-                                 return a.year > b.year;
-                             if (view.vod_sort == 5 && std::strtof(a.rating.c_str(), nullptr) !=
-                                                           std::strtof(b.rating.c_str(), nullptr))
-                                 return std::strtof(a.rating.c_str(), nullptr) >
-                                        std::strtof(b.rating.c_str(), nullptr);
-                             if (episodes && view.vod_sort != 2)
-                                 return catalog[left.item].source_line <
-                                        catalog[right.item].source_line;
-                             return left.text < right.text;
-                         });
+                                 // Sort 0 is Recently added: newest first, ties keep provider order,
+                                 // undated (0) follow by title.
+                                 if (need_added)
+                                 {
+                                     if (left.added != right.added)
+                                         return left.added > right.added;
+                                     if (left.added)
+                                         return false;
+                                 }
+                                 if (view.vod_sort == 3)
+                                     return items[left.pos].text > items[right.pos].text;
+                                 if (need_year && left.year != right.year)
+                                     return left.year > right.year;
+                                 if (need_rating && left.rating != right.rating)
+                                     return left.rating > right.rating;
+                                 if (episodes && view.vod_sort != 2)
+                                     return catalog[items[left.pos].item].source_line <
+                                            catalog[items[right.pos].item].source_line;
+                                 return items[left.pos].text < items[right.pos].text;
+                             });
+            std::vector<Row> sorted;
+            sorted.reserve(items.size());
+            for (const auto &m : meta)
+                sorted.push_back(std::move(items[m.pos]));
+            items.swap(sorted);
+        }
+        rows_.reserve(rows_.size() + items.size());
         rows_.insert(rows_.end(), std::make_move_iterator(items.begin()),
                      std::make_move_iterator(items.end()));
     }
     letter_starts_.fill(-1);
-    if (view.vod_kind == static_cast<int>(VodKind::movies) ||
-        view.vod_kind == static_cast<int>(VodKind::series))
+    if ((view.vod_kind == static_cast<int>(VodKind::movies) ||
+         view.vod_kind == static_cast<int>(VodKind::series)) &&
+        view.vod_sort == 2)
     {
         for (auto &row : rows_)
             if (row.kind == Kind::item || row.kind == Kind::category)
@@ -268,14 +304,13 @@ void VodScreen::sync()
                 named.name = row.text;
                 row.key = sort_key(named);
             }
-        if (view.vod_sort == 2)
-            std::stable_sort(rows_.begin(), rows_.end(),
-                             [](const Row &left, const Row &right)
-                             {
-                                 if (left.key.empty() || right.key.empty())
-                                     return left.key.empty() && !right.key.empty();
-                                 return left.key < right.key;
-                             });
+        std::stable_sort(rows_.begin(), rows_.end(),
+                         [](const Row &left, const Row &right)
+                         {
+                             if (left.key.empty() || right.key.empty())
+                                 return left.key.empty() && !right.key.empty();
+                             return left.key < right.key;
+                         });
         for (int i = 0; i < static_cast<int>(rows_.size()); ++i)
             if (!rows_[i].key.empty() &&
                 (rows_[i].kind != Kind::category || !model.category_hidden(rows_[i].category)))
@@ -1156,7 +1191,7 @@ void VodScreen::rebuild_category_choices()
 {
     const auto &model = shared_.model;
     const auto &catalog = model.vod().catalog();
-    std::map<std::string, unsigned> counts;
+    std::unordered_map<std::string, unsigned> counts;
     unsigned total = 0;
     for (unsigned i = 0; i < catalog.size(); ++i)
     {

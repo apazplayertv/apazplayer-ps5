@@ -6,6 +6,7 @@
 #include "tv/platform.hpp"
 #include <algorithm>
 #include <chrono>
+#include <unordered_set>
 
 namespace ptv
 {
@@ -30,9 +31,12 @@ std::array<std::vector<Model::HomeItem>, 3> Model::home_items() const
                         programme ? programme->title : std::string(tr("No programme information")),
                         std::string(item.tvg_logo)};
     };
+    std::unordered_set<std::string> seen_series;
     for (const auto &item : library_.unfinished_vod(selected_source_id_, source_id(active_source_)))
         if (home_vod_allowed(item))
         {
+            if (!item.series.empty() && !seen_series.insert(item.series).second)
+                continue;
             std::string logo = item.channel.tvg_logo;
             if (logo.empty() && !item.series.empty())
             {
@@ -254,7 +258,26 @@ bool Model::remove_home_resume(std::string_view id)
 {
     if (id.empty())
         return false;
-    const bool ok = library_.save_playback_progress(id, 0, 0);
+    bool ok = library_.save_playback_progress(id, 0, 0);
+    // Also clear any older unfinished episodes of the same series so they don't resurface.
+    const auto all = library_.unfinished_vod(selected_source_id_, source_id(active_source_));
+    std::string target_series;
+    for (const auto &item : all)
+    {
+        if (item.channel.id == id && !item.series.empty())
+        {
+            target_series = item.series;
+            break;
+        }
+    }
+    if (!target_series.empty())
+    {
+        for (const auto &item : all)
+        {
+            if (item.series == target_series && item.channel.id != id)
+                ok = library_.save_playback_progress(item.channel.id, 0, 0) && ok;
+        }
+    }
     ++revision_;
     return ok;
 }

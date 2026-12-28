@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.56`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.57`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.56` (`contentVersion: 01.000.056`) |
+| Version actuelle | `1.0.57` (`contentVersion: 01.000.057`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.57`** | Déduplication des séries dans *Reprendre la lecture* (1 seule carte par série avec le dernier épisode regardé, suppression propre de toute la série avec **Retirer**) et optimisation majeure de vitesse dans les très gros catalogues (100k–174k+ films) pour éliminer les freezes lors des rafraîchissements et changements de menus. |
 | **`1.0.56`** | Fiche détaillée à l'ouverture d'un film, d'un épisode ou d'un élément de l'Accueil / Ma liste (Croix → fiche avec boutons **▶ Lire** et **+ Ma liste / ✓ Dans ma liste**), affichage de la note et du casting sur l'Accueil, badge favori `★` sur les affiches de la grille, notifications toast favoris et cohérence des contrôles DualSense. |
 | **`1.0.55`** | Reconnexion automatique HTTP `Range` en lecture VOD (jusqu'à 4 tentatives avec délais progressifs) pour éviter les coupures de films/séries en cas de micro-coupure réseau ou timeout serveur, et traduction du message d'erreur de lecture interrompue. |
 | **`1.0.54`** | Correction des freezes et pertes de cache VOD/Séries au redémarrage : suppression du `QuickCheck` bloquant sur les caches VOD, écriture SQLite rapide en mémoire pour les résumés et annulation propre avant sauvegarde. |

@@ -46,7 +46,7 @@ std::array<std::vector<Model::HomeItem>, 3> Model::cinema_items() const
             {
                 if (item.media_kind != iptv::MediaKind::live || !channel_visible(at)) continue;
             }
-            else if (!search_vod_allowed(item) || hidden_channels_.contains(std::string(item.id))) continue;
+            else if (!search_vod_allowed(item) || (!hidden_channels_.empty() && hidden_channels_.contains(std::string(item.id)))) continue;
             if (category_hidden(item.group_title)) continue;
             std::uint32_t score = 2166136261u ^ std::uint32_t(day) ^ std::uint32_t(source);
             for (unsigned char c : item.id) score = (score ^ c) * 16777619u;
@@ -127,7 +127,7 @@ std::vector<Model::HomeItem> Model::cinema_recent_movies() const
         if (ts == 0)
             continue;
         const auto item = catalog[at];
-        if (!search_vod_allowed(item) || hidden_channels_.contains(std::string(item.id)))
+        if (!search_vod_allowed(item) || (!hidden_channels_.empty() && hidden_channels_.contains(std::string(item.id))))
             continue;
         if (category_hidden(item.group_title))
             continue;
