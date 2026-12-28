@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.57`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.58`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.57` (`contentVersion: 01.000.057`) |
+| Version actuelle | `1.0.58` (`contentVersion: 01.000.058`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.58`** | En-tête de navigation épuré (sans rectangle, léger dégradé fondu vertical), rétablissement du **tri alphabétique des catégories**, traductions complètes (12 langues) sur les boutons/hints de la fiche détaillée et des favoris, et correction de l'affichage des caractères allemands/espagnols/portugais (`ß`, `ü`, `ä`, `ñ`, `é`) dans le menu de lecture. |
 | **`1.0.57`** | Déduplication des séries dans *Reprendre la lecture* (1 seule carte par série avec le dernier épisode regardé, suppression propre de toute la série avec **Retirer**) et optimisation majeure de vitesse dans les très gros catalogues (100k–174k+ films) pour éliminer les freezes lors des rafraîchissements et changements de menus. |
 | **`1.0.56`** | Fiche détaillée à l'ouverture d'un film, d'un épisode ou d'un élément de l'Accueil / Ma liste (Croix → fiche avec boutons **▶ Lire** et **+ Ma liste / ✓ Dans ma liste**), affichage de la note et du casting sur l'Accueil, badge favori `★` sur les affiches de la grille, notifications toast favoris et cohérence des contrôles DualSense. |
 | **`1.0.55`** | Reconnexion automatique HTTP `Range` en lecture VOD (jusqu'à 4 tentatives avec délais progressifs) pour éviter les coupures de films/séries en cas de micro-coupure réseau ou timeout serveur, et traduction du message d'erreur de lecture interrompue. |

@@ -1218,6 +1218,9 @@ void VodScreen::rebuild_category_choices()
         else
             normal.push_back(std::move(c));
     }
+    const auto by_name = [](const CategoryChoice &a, const CategoryChoice &b) { return a.name < b.name; };
+    std::sort(pinned.begin(), pinned.end(), by_name);
+    std::sort(normal.begin(), normal.end(), by_name);
     category_choices_.insert(category_choices_.end(), std::make_move_iterator(pinned.begin()),
                              std::make_move_iterator(pinned.end()));
     category_choices_.insert(category_choices_.end(), std::make_move_iterator(normal.begin()),

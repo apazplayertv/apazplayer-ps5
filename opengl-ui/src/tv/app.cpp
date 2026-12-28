@@ -2075,7 +2075,8 @@ void App::draw_header(ui::Canvas &canvas) const
 {
     gfx::DrawList &list = canvas.list;
     const ui::Fonts &fonts = canvas.fonts;
-    list.rounded_rect({48, 26, 1824, 100}, 18, Color::rgb(0x12171e));
+    list.gradient_rect({0, 0, kWidth, 146}, 0, tone::night.with_alpha(0.72f),
+                       tone::night.with_alpha(0.0f));
     draw_mark(list, kMargin + 22.0f, kHeaderY, 48.0f);
     ui::text(list, fonts.display, "apazplayer", kMargin + 58.0f, baseline_for(kHeaderY, 30.0f),
              shared_.settings.larger_text ? 24.0f : 30.0f, shared_.theme.text);
