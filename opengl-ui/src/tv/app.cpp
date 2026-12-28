@@ -1166,7 +1166,7 @@ void App::open_failure(ui::Feedback &feedback)
     ui::DialogContent content;
     content.icon = ui::StatusKind::danger;
     content.title = tr("Couldn't open ") + shown_name(shared_.fonts, named);
-    content.body = failure->reason;
+    content.body = tr(failure->reason.c_str());
     diag::event("failure dialog: \"%s\" attempts=%u retry=%d reason=\"%s\"",
                 failure->channel_name.c_str(), failure->attempts, failure->can_retry ? 1 : 0,
                 failure->reason.c_str());

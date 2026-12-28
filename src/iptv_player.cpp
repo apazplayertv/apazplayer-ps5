@@ -2754,6 +2754,7 @@ int RunHls(const char *source_url, StreamRunner *runner, std::uint8_t *read_buff
 int RunContainer(const char *url, StreamRunner *runner, const iptv::http::RequestHeaders *headers,
                  const std::string *manifest)
 {
+    constexpr unsigned kMaxReadRetries = 4u;
     struct File
     {
         std::string url;
@@ -2767,9 +2768,23 @@ int RunContainer(const char *url, StreamRunner *runner, const iptv::http::Reques
         std::uint64_t opening_usec = 0, sample_bytes = 0;
         std::uint64_t window_started_usec = 0, window_bytes = 0, window_reads = 0,
                       window_network_usec = 0;
+        unsigned read_retries = 0;
         ~File()
         {
             iptv::http::CloseStream(&request);
+        }
+        bool wait_before_retry(unsigned attempt) const
+        {
+            static constexpr unsigned kDelaysMs[kMaxReadRetries] = {250u, 600u, 1200u, 2000u};
+            const unsigned delay_ms = kDelaysMs[std::min<unsigned>(attempt, kMaxReadRetries - 1u)];
+            for (unsigned elapsed = 0; elapsed < delay_ms; elapsed += 50u)
+            {
+                if (runner->StopRequested() || runner->SeekWaiting())
+                    return false;
+                const unsigned step = std::min<unsigned>(50u, delay_ms - elapsed);
+                sceKernelUsleep(step * 1000u);
+            }
+            return !runner->StopRequested() && !runner->SeekWaiting();
         }
         // A file is read through requests that start where the demuxer asks:
         // the log says where each one starts and how long it took to answer,
@@ -2786,6 +2801,7 @@ int RunContainer(const char *url, StreamRunner *runner, const iptv::http::Reques
         }
         bool open()
         {
+            const std::int64_t previous_size = size;
             headers.byte_offset = position || end >= 0 ? position : -1;
             const std::uint64_t started = MonotonicUsec();
             const bool opened = iptv::http::OpenStream(url.c_str(), "*/*", &request, &headers) ==
@@ -2794,8 +2810,25 @@ int RunContainer(const char *url, StreamRunner *runner, const iptv::http::Reques
             trace(opened ? "request opened" : "request FAILED", position, started);
             if (!opened)
                 return false;
-            size = request.size;
+            size = request.size >= 0 ? request.size : previous_size;
             return true;
+        }
+        bool reconnect()
+        {
+            while (read_retries < kMaxReadRetries)
+            {
+                if (runner->StopRequested() || runner->SeekWaiting())
+                    return false;
+                const unsigned attempt = read_retries++;
+                if (!wait_before_retry(attempt))
+                    return false;
+                iptv::http::CloseStream(&request);
+                const std::uint64_t started = MonotonicUsec();
+                trace("reconnecting", position, started);
+                if (open())
+                    return true;
+            }
+            return false;
         }
         int read(std::uint8_t *buffer, int bytes)
         {
@@ -2808,55 +2841,66 @@ int RunContainer(const char *url, StreamRunner *runner, const iptv::http::Reques
                 position += count;
                 return static_cast<int>(count);
             }
-            if ((size >= 0 && position >= size) || (end >= 0 && position >= end))
-                return 0;
-            if (!request.open)
+            for (;;)
             {
-                if (!open())
-                    return -1;
-            }
-            if (end >= 0)
-                bytes = static_cast<int>(std::min<std::int64_t>(bytes, end - position));
-            const std::uint64_t started = MonotonicUsec();
-            const int count =
-                iptv::http::ReadStream(&request, buffer, static_cast<std::size_t>(bytes));
-            const std::uint64_t ended = MonotonicUsec();
-            const auto media_kind = resource_prefix.observe(buffer, count > 0 ? count : 0);
-            sample_bytes += count > 0 ? static_cast<std::uint64_t>(count) : 0;
-            opening_usec += ended - started;
-            if (media_kind > 0)
-                runner->NetworkSample(sample_bytes, opening_usec);
-            if (media_kind)
-                sample_bytes = opening_usec = 0;
-            if (ended - started >= 1000000u)
-                trace(count > 0 ? "read waited" : "read waited and FAILED", position, started);
-            if (count > 0)
-                position += count;
-            // Every ten seconds: what was read, and how much of that time went
-            // to the network. The rest is the demuxer and the player.
-            ++window_reads;
-            window_bytes += count > 0 ? static_cast<std::uint64_t>(count) : 0u;
-            window_network_usec += ended - started;
-            if (!window_started_usec)
-                window_started_usec = started;
-            else if (ended - window_started_usec >= 10000000u)
-            {
-                if (tv_diag_enabled())
+                if ((size >= 0 && position >= size) || (end >= 0 && position >= end))
+                    return 0;
+                if (!request.open)
                 {
-                    char line[160];
-                    std::snprintf(
-                        line, sizeof(line),
-                        "[player] file read %llu KB in %llu ms (%llu reads, network %llu ms)",
-                        static_cast<unsigned long long>(window_bytes / 1024u),
-                        static_cast<unsigned long long>((ended - window_started_usec) / 1000u),
-                        static_cast<unsigned long long>(window_reads),
-                        static_cast<unsigned long long>(window_network_usec / 1000u));
-                    tv_diag_line(line);
+                    if (!open())
+                        return -1;
                 }
-                window_started_usec = ended;
-                window_bytes = window_reads = window_network_usec = 0;
+                const int request_bytes =
+                    end >= 0 ? static_cast<int>(std::min<std::int64_t>(bytes, end - position))
+                             : bytes;
+                const std::uint64_t started = MonotonicUsec();
+                const int count =
+                    iptv::http::ReadStream(&request, buffer, static_cast<std::size_t>(request_bytes));
+                const std::uint64_t ended = MonotonicUsec();
+                const auto media_kind = resource_prefix.observe(buffer, count > 0 ? count : 0);
+                sample_bytes += count > 0 ? static_cast<std::uint64_t>(count) : 0;
+                opening_usec += ended - started;
+                if (media_kind > 0)
+                    runner->NetworkSample(sample_bytes, opening_usec);
+                if (media_kind)
+                    sample_bytes = opening_usec = 0;
+                if (ended - started >= 1000000u)
+                    trace(count > 0 ? "read waited" : "read waited and FAILED", position, started);
+                if (count > 0)
+                {
+                    read_retries = 0;
+                    position += count;
+                }
+                // Every ten seconds: what was read, and how much of that time went
+                // to the network. The rest is the demuxer and the player.
+                ++window_reads;
+                window_bytes += count > 0 ? static_cast<std::uint64_t>(count) : 0u;
+                window_network_usec += ended - started;
+                if (!window_started_usec)
+                    window_started_usec = started;
+                else if (ended - window_started_usec >= 10000000u)
+                {
+                    if (tv_diag_enabled())
+                    {
+                        char line[160];
+                        std::snprintf(
+                            line, sizeof(line),
+                            "[player] file read %llu KB in %llu ms (%llu reads, network %llu ms)",
+                            static_cast<unsigned long long>(window_bytes / 1024u),
+                            static_cast<unsigned long long>((ended - window_started_usec) / 1000u),
+                            static_cast<unsigned long long>(window_reads),
+                            static_cast<unsigned long long>(window_network_usec / 1000u));
+                        tv_diag_line(line);
+                    }
+                    window_started_usec = ended;
+                    window_bytes = window_reads = window_network_usec = 0;
+                }
+                const bool premature_eof = count == 0 && size >= 0 && position < size;
+                if ((count < 0 || premature_eof) && !runner->StopRequested() &&
+                    !runner->SeekWaiting() && reconnect())
+                    continue;
+                return count;
             }
-            return count;
         }
     } file{url, runner, headers ? *headers : iptv::http::RequestHeaders{}};
     file.manifest = manifest;
