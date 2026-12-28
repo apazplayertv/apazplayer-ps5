@@ -45,6 +45,227 @@ bool is_8k_label(std::string_view text)
     return text.find("4320") != std::string_view::npos ||
            text.find("7680") != std::string_view::npos;
 }
+
+// Language filter choices for Categories modal (index 0 = show all).
+struct CatLangChoice
+{
+    const char *label;
+    const char *code;
+};
+constexpr CatLangChoice kCatLangChoices[] = {
+    {"Toutes", ""},     {"Français", "FR"}, {"Deutsch", "DE"},    {"English", "EN"},
+    {"Español", "ES"},  {"Português", "PT"},{"Italiano", "IT"},   {"Nederlands", "NL"},
+    {"العربية", "AR"},  {"Türkçe", "TR"},   {"Polski", "PL"},     {"Русский", "RU"},
+};
+constexpr int kCatLangCount = static_cast<int>(std::size(kCatLangChoices));
+
+std::string upper_ascii(std::string_view in)
+{
+    std::string out;
+    out.reserve(in.size());
+    for (unsigned char c : in)
+        out.push_back(static_cast<char>(std::toupper(c)));
+    return out;
+}
+
+// Extracts a leading 2- or 3-letter country/language prefix if present (e.g. "FR - ENFANTS" -> "FR").
+std::string category_lang_prefix(std::string_view raw)
+{
+    while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t' || raw.front() == '[' || raw.front() == '('))
+        raw.remove_prefix(1);
+    std::size_t len = 0;
+    while (len < raw.size() && len < 4 && std::isalpha(static_cast<unsigned char>(raw[len])))
+        ++len;
+    if (len < 2 || len > 3 || len >= raw.size())
+        return {};
+    const unsigned char sep = static_cast<unsigned char>(raw[len]);
+    if (sep != ' ' && sep != '-' && sep != '|' && sep != ':' && sep != '/' && sep != ']' && sep != ')')
+        return {};
+    const std::string code = upper_ascii(raw.substr(0, len));
+    static constexpr const char *kKnown[] = {
+        "FR", "VF", "VFF", "ENG", "EN", "US", "UK", "GB", "CA", "AU",
+        "DE", "GER", "AT", "CH", "ES", "SPA", "LA", "LAT", "MX",
+        "PT", "BR", "POR", "IT", "ITA", "NL", "NLD", "BE",
+        "AR", "ARA", "TR", "TUR", "PL", "POL", "RU", "RUS",
+        "GR", "RO", "AL", "BG", "HR", "RS", "SRB", "MK", "BIH", "SLO",
+        "SE", "NO", "DK", "FI", "CZ", "SK", "HU", "UA",
+        "JP", "JPN", "KR", "KOR", "CN", "IN", "IND", "HI", "IL", "HE", "FA", "IR", "PK", "AF",
+        "TH", "VN", "ID", "MY", "PH", "AF", "EU", "EX",
+    };
+    for (const char *k : kKnown)
+        if (code == k)
+            return code;
+    return {};
+}
+
+bool category_matches_lang(std::string_view prefix, std::string_view target)
+{
+    if (prefix.empty() || target.empty())
+        return true;
+    if (target == "FR")
+        return prefix == "FR" || prefix == "VF" || prefix == "VFF" || prefix == "BE" || prefix == "CA" || prefix == "CH";
+    if (target == "DE")
+        return prefix == "DE" || prefix == "GER" || prefix == "AT" || prefix == "CH";
+    if (target == "EN")
+        return prefix == "EN" || prefix == "ENG" || prefix == "US" || prefix == "UK" || prefix == "GB" || prefix == "AU" || prefix == "CA";
+    if (target == "ES")
+        return prefix == "ES" || prefix == "SPA" || prefix == "LA" || prefix == "LAT" || prefix == "MX";
+    if (target == "PT")
+        return prefix == "PT" || prefix == "POR" || prefix == "BR";
+    if (target == "IT")
+        return prefix == "IT" || prefix == "ITA";
+    if (target == "NL")
+        return prefix == "NL" || prefix == "NLD" || prefix == "BE";
+    if (target == "AR")
+        return prefix == "AR" || prefix == "ARA";
+    if (target == "TR")
+        return prefix == "TR" || prefix == "TUR";
+    if (target == "PL")
+        return prefix == "PL" || prefix == "POL";
+    if (target == "RU")
+        return prefix == "RU" || prefix == "RUS";
+    return prefix == target;
+}
+
+bool is_movie_prefix_token(std::string_view up)
+{
+    static constexpr const char *kTokens[] = {
+        "FR", "DE", "EN", "US", "UK", "GB", "ES", "PT", "BR", "IT", "NL", "BE", "AR", "TR", "PL", "RU", "GR",
+        "VF", "VFF", "VOSTFR", "VO", "MULTI", "TRUEFRENCH", "SUBS", "SUB",
+        "4K", "8K", "UHD", "FHD", "HD", "SD", "HDR", "HDR10", "DV", "HEVC", "H265", "H264",
+        "NF", "NETFLIX", "AMZN", "D+", "DISNEY", "HMAX", "HBO", "ATVP", "APPLE", "BLU", "BLURAY", "REMUX", "IMAX",
+        "2160P", "1080P", "720P", "3840P", "4320P",
+    };
+    std::size_t pos = 0;
+    while (pos < up.size())
+    {
+        while (pos < up.size() && (up[pos] == ' ' || up[pos] == '-' || up[pos] == '_' || up[pos] == '|' || up[pos] == '[' || up[pos] == ']' || up[pos] == '(' || up[pos] == ')'))
+            ++pos;
+        if (pos >= up.size())
+            break;
+        std::size_t end = pos;
+        while (end < up.size() && up[end] != ' ' && up[end] != '-' && up[end] != '_' && up[end] != '|' && up[end] != '[' && up[end] != ']' && up[end] != '(' && up[end] != ')')
+            ++end;
+        const std::string_view tok = up.substr(pos, end - pos);
+        bool ok = false;
+        for (const char *k : kTokens)
+            if (tok == k) { ok = true; break; }
+        if (!ok)
+            return false;
+        pos = end;
+    }
+    return true;
+}
+
+// Higher score = better default version to display on the grid.
+int movie_quality_rank(std::string_view name, std::string_view group)
+{
+    const std::string up = upper_ascii(name) + " " + upper_ascii(group);
+    if (is_8k_label(up))
+        return 10; // keep 8K demoted on PS5
+    const bool has_4k = up.find("4K") != std::string::npos || up.find("UHD") != std::string::npos ||
+                        up.find("2160") != std::string::npos || up.find("3840") != std::string::npos;
+    const bool has_dv = up.find("DV") != std::string::npos || up.find("DOLBY VISION") != std::string::npos;
+    const bool has_hdr = up.find("HDR") != std::string::npos;
+    const bool has_fhd = up.find("FHD") != std::string::npos || up.find("1080") != std::string::npos;
+    const bool has_hd = up.find("HD") != std::string::npos || up.find("720") != std::string::npos;
+    if (has_4k && has_dv) return 100;
+    if (has_4k && has_hdr) return 90;
+    if (has_4k) return 80;
+    if (has_fhd) return 60;
+    if (has_hd) return 40;
+    return 20;
+}
+
+std::string movie_variant_label(std::string_view name, std::string_view group)
+{
+    const std::string up = upper_ascii(name) + " " + upper_ascii(group);
+    std::string quality;
+    if (is_8k_label(up)) quality = "8K";
+    else if (up.find("4K") != std::string::npos || up.find("UHD") != std::string::npos ||
+             up.find("2160") != std::string::npos || up.find("3840") != std::string::npos)
+    {
+        quality = "4K";
+        if (up.find("DV") != std::string::npos || up.find("DOLBY VISION") != std::string::npos)
+            quality += " DV";
+        else if (up.find("HDR") != std::string::npos)
+            quality += " HDR";
+    }
+    else if (up.find("FHD") != std::string::npos || up.find("1080") != std::string::npos)
+        quality = "FHD";
+    else if (up.find("HD") != std::string::npos || up.find("720") != std::string::npos)
+        quality = "HD";
+    else
+        quality = "SD";
+
+    const std::string prefix = category_lang_prefix(name);
+    const std::string cat_prefix = category_lang_prefix(group);
+    const std::string &lang = !prefix.empty() ? prefix : cat_prefix;
+    if (!lang.empty())
+        quality += " · " + lang;
+    return quality;
+}
+
+// Conservative normalized key: strips IPTV quality/language prefix before " - "/" | " and trailing [tag],
+// while keeping release year (2022) intact so remakes are never merged.
+std::string movie_dedup_key(std::string_view raw)
+{
+    std::string_view s = raw;
+    // Strip up to 2 leading IPTV prefix segments (e.g. "FR - 4K-DV - Title (2022)")
+    for (int step = 0; step < 2; ++step)
+    {
+        while (!s.empty() && s.front() == ' ')
+            s.remove_prefix(1);
+        std::size_t sep = std::string_view::npos;
+        std::size_t sep_len = 0;
+        const std::size_t p1 = s.find(" - ");
+        const std::size_t p2 = s.find(" | ");
+        const std::size_t p3 = s.find(" : ");
+        if (p1 != std::string_view::npos && p1 <= 24) { sep = p1; sep_len = 3; }
+        if (p2 != std::string_view::npos && p2 <= 24 && (sep == std::string_view::npos || p2 < sep)) { sep = p2; sep_len = 3; }
+        if (p3 != std::string_view::npos && p3 <= 24 && (sep == std::string_view::npos || p3 < sep)) { sep = p3; sep_len = 3; }
+        if (sep == std::string_view::npos)
+            break;
+        const std::string head_up = upper_ascii(s.substr(0, sep));
+        if (!is_movie_prefix_token(head_up))
+            break;
+        s.remove_prefix(sep + sep_len);
+    }
+    while (!s.empty() && s.back() == ' ')
+        s.remove_suffix(1);
+    // Strip trailing bracketed quality tags like "[4K]", "[MULTI]"
+    while (!s.empty() && s.back() == ']')
+    {
+        const auto open = s.rfind('[');
+        if (open == std::string_view::npos || open == 0)
+            break;
+        const std::string tag_up = upper_ascii(s.substr(open + 1, s.size() - open - 2));
+        if (!is_movie_prefix_token(tag_up))
+            break;
+        s = s.substr(0, open);
+        while (!s.empty() && s.back() == ' ')
+            s.remove_suffix(1);
+    }
+    std::string key;
+    key.reserve(s.size());
+    bool last_space = true;
+    for (unsigned char c : s)
+    {
+        if (std::isalnum(c))
+        {
+            key.push_back(static_cast<char>(std::tolower(c)));
+            last_space = false;
+        }
+        else if (!last_space && (c == ' ' || c == '-' || c == '_' || c == '.' || c == ':'))
+        {
+            key.push_back(' ');
+            last_space = true;
+        }
+    }
+    while (!key.empty() && key.back() == ' ')
+        key.pop_back();
+    return key.size() >= 3 ? key : std::string();
+}
 } // namespace
 int VodScreen::columns() const
 {
@@ -139,6 +360,7 @@ void VodScreen::sync()
     const auto &vod = model.vod();
     model.set_vod_overview(view.vod_kind < 0);
     rows_.clear();
+    movie_variants_.clear();
     if (view.vod_kind < 0)
         rows_ = {{Kind::movies, tr("Movies"), {}, 0, model.vod_count(VodKind::movies)},
                  {Kind::shows, tr("TV shows"), {}, 0, model.vod_count(VodKind::series)}};
@@ -215,6 +437,62 @@ void VodScreen::sync()
                       });
         for (const auto &[path, name] : ordered)
             rows_.push_back({Kind::category, name, path, 0});
+        // Group duplicate movie quality variants (e.g. 4K-DV / FHD / HD) under one poster card.
+        if (view.vod_kind == static_cast<int>(VodKind::movies) && items.size() > 1)
+        {
+            std::unordered_map<std::string, std::size_t> by_key;
+            by_key.reserve(items.size());
+            std::vector<Row> deduped;
+            deduped.reserve(items.size());
+            std::vector<int> best_rank;
+            best_rank.reserve(items.size());
+            std::unordered_map<std::size_t, std::vector<unsigned>> variant_lists;
+            for (const auto &row : items)
+            {
+                const auto ch = catalog[row.item];
+                const std::string key = movie_dedup_key(ch.name);
+                if (key.empty())
+                {
+                    deduped.push_back(row);
+                    best_rank.push_back(0);
+                    continue;
+                }
+                const int rank = movie_quality_rank(ch.name, ch.group_title);
+                const auto it = by_key.find(key);
+                if (it == by_key.end())
+                {
+                    const std::size_t pos = deduped.size();
+                    by_key.emplace(key, pos);
+                    deduped.push_back(row);
+                    best_rank.push_back(rank);
+                }
+                else
+                {
+                    const std::size_t pos = it->second;
+                    auto &list = variant_lists[pos];
+                    if (list.empty())
+                        list.push_back(deduped[pos].item);
+                    list.push_back(row.item);
+                    if (rank > best_rank[pos])
+                    {
+                        deduped[pos].item = row.item;
+                        deduped[pos].text = row.text;
+                        best_rank[pos] = rank;
+                    }
+                }
+            }
+            for (auto &[pos, list] : variant_lists)
+            {
+                std::sort(list.begin(), list.end(),
+                          [&](unsigned a, unsigned b)
+                          {
+                              return movie_quality_rank(catalog[a].name, catalog[a].group_title) >
+                                     movie_quality_rank(catalog[b].name, catalog[b].group_title);
+                          });
+                movie_variants_.emplace(deduped[pos].item, std::move(list));
+            }
+            items.swap(deduped);
+        }
         const bool episodes = view.vod_kind == static_cast<int>(VodKind::episodes);
         const bool demote_8k =
             !episodes && !is_8k_label(view.vod_category) && !is_8k_label(view.vod_query);
@@ -381,6 +659,11 @@ bool VodScreen::back()
     }
     if (categories_open_)
     {
+        if (cat_lang_open_)
+        {
+            cat_lang_open_ = false;
+            return true;
+        }
         categories_open_ = false;
         return true;
     }
@@ -419,6 +702,7 @@ void VodScreen::open_details(unsigned item_index)
     detail_item_id_ = shared_.model.vod().catalog()[item_index].id;
     detail_scroll_ = 0;
     detail_action_ = 0;
+    detail_variant_ = 0;
     shared_.model.vod().request_details(item_index);
 }
 void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
@@ -438,6 +722,18 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
     if (details_open_)
     {
         const bool can_fav = view.vod_kind == int(VodKind::movies);
+        const auto *f_row = focused();
+        const auto vit = (f_row && f_row->kind == Kind::item)
+                             ? movie_variants_.find(f_row->item)
+                             : movie_variants_.end();
+        const int vcount = (vit != movie_variants_.end()) ? static_cast<int>(vit->second.size()) : 1;
+        if (vcount > 1 && (input.is_pressed(Action::jump_next) || input.is_pressed(Action::jump_prev)))
+        {
+            const int step = input.is_pressed(Action::jump_next) ? 1 : -1;
+            detail_variant_ = (detail_variant_ + step + vcount) % vcount;
+            feedback.play(audio::Cue::focus);
+            return;
+        }
         if (can_fav && (input.nav == Direction::left || input.nav == Direction::right))
         {
             detail_action_ = std::clamp(detail_action_ + (input.nav == Direction::left ? -1 : 1), 0, 1);
@@ -470,8 +766,11 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
                 feedback.play(ok ? audio::Cue::select : audio::Cue::error);
                 return;
             }
+            unsigned play_idx = focused()->item;
+            if (vit != movie_variants_.end() && detail_variant_ >= 0 && detail_variant_ < vcount)
+                play_idx = vit->second[detail_variant_];
             details_open_ = false;
-            if (model.play_vod(focused()->item))
+            if (model.play_vod(play_idx))
                 feedback.play(audio::Cue::select);
             return;
         }
@@ -833,6 +1132,19 @@ void VodScreen::draw(ui::Canvas &canvas) const
             ui::text(draw, fonts.semibold, "★", badge.cx(), badge.cy() + 7.5f, 20.0f, tone::accent,
                      gfx::Align::center);
         }
+        if (row.kind == Kind::item && view.vod_kind == int(VodKind::movies))
+        {
+            const auto vit = movie_variants_.find(row.item);
+            if (vit != movie_variants_.end() && vit->second.size() > 1)
+            {
+                const std::string vtag = "×" + std::to_string(vit->second.size());
+                const Rect vbadge{box.x + 10.0f, box.y + 10.0f, 52.0f, 30.0f};
+                draw.bordered_rect(vbadge, 15.0f, tone::night.with_alpha(0.86f), 1.2f,
+                                   tone::accent.with_alpha(0.75f));
+                ui::text(draw, fonts.semibold, vtag, vbadge.cx(), vbadge.cy() + 6.5f, 16.0f,
+                         kWhite, gfx::Align::center);
+            }
+        }
     };
     if (view.vod_kind < 0)
     {
@@ -1157,6 +1469,21 @@ void VodScreen::draw_details(ui::Canvas &canvas) const
                       shared_.theme.text_muted, 100);
     }
     list.pop_clip();
+    const auto vit = movie_variants_.find(row->item);
+    if (vit != movie_variants_.end() && vit->second.size() > 1)
+    {
+        const int vcount = static_cast<int>(vit->second.size());
+        const int vidx = std::clamp(detail_variant_, 0, vcount - 1);
+        const auto vch = model.vod().catalog()[vit->second[vidx]];
+        const std::string vlabel = movie_variant_label(vch.name, vch.group_title);
+        const Rect vbar{510, 734, 720, 48};
+        list.bordered_rect(vbar, 10, kWhite.with_alpha(0.06f), 1.2f, tone::accent.with_alpha(0.55f));
+        const std::string text = std::string(tr("Version")) + " :  ‹  " + vlabel + "  ›   (" +
+                                 std::to_string(vidx + 1) + " / " + std::to_string(vcount) +
+                                 ")   ·   L2 / R2";
+        ui::text(list, fonts.semibold, fonts.semibold.font->fit(text, 20, vbar.w - 32),
+                 vbar.x + 18, vbar.y + 31, 20, kWhite);
+    }
     const Rect play_btn{510, 800, 230, 56};
     const bool play_active = detail_action_ == 0 || !can_fav;
     list.rounded_rect(play_btn, 10, play_active ? tone::accent : tone::panel_lit);
@@ -1249,11 +1576,84 @@ void VodScreen::open_categories()
     }
     category_top_ = std::max(0, category_focus_ - 3);
 }
+void VodScreen::apply_category_language_filter(int lang_index, ui::Feedback &feedback)
+{
+    auto &model = shared_.model;
+    auto &view = model.view;
+    const auto &catalog = model.vod().catalog();
+    const int idx = std::clamp(lang_index, 0, kCatLangCount - 1);
+    const std::string_view target = kCatLangChoices[idx].code;
+    std::unordered_map<std::string, bool> seen;
+    unsigned kept = 0, hidden = 0;
+    for (unsigned i = 0; i < catalog.size(); ++i)
+    {
+        if (!model.vod_allowed(i))
+            continue;
+        const auto name = std::string(category_trim(catalog[i].group_title));
+        if (name.empty() || !seen.emplace(name, true).second)
+            continue;
+        if (target.empty())
+        {
+            model.hide_category(name, false);
+            ++kept;
+            continue;
+        }
+        const std::string prefix = category_lang_prefix(name);
+        const bool keep = category_matches_lang(prefix, target);
+        model.hide_category(name, !keep);
+        if (keep)
+            ++kept;
+        else
+        {
+            if (view.vod_category == name)
+                view.vod_category.clear();
+            ++hidden;
+        }
+    }
+    categories_show_hidden_ = false;
+    rebuild_category_choices();
+    sync();
+    if (target.empty())
+        shared_.toasts.push(ui::StatusKind::info, tr("Toutes les catégories affichées."));
+    else
+        shared_.toasts.push(ui::StatusKind::info,
+                            std::string(kCatLangChoices[idx].label) + " : " +
+                                std::to_string(kept) + " / " + std::to_string(kept + hidden));
+    feedback.play(audio::Cue::select);
+}
 void VodScreen::handle_categories(const InputFrame &input, ui::Feedback &feedback)
 {
     constexpr int kVisible = 8;
     auto &model = shared_.model;
     auto &view = model.view;
+    if (cat_lang_open_)
+    {
+        const int old = cat_lang_focus_;
+        if (input.nav == Direction::up)
+            --cat_lang_focus_;
+        if (input.nav == Direction::down)
+            ++cat_lang_focus_;
+        cat_lang_focus_ = std::clamp(cat_lang_focus_, 0, kCatLangCount - 1);
+        if (old != cat_lang_focus_)
+            feedback.play(audio::Cue::focus);
+        if (input.is_pressed(Action::r3))
+        {
+            cat_lang_open_ = false;
+            return;
+        }
+        if (input.is_pressed(Action::confirm))
+        {
+            cat_lang_open_ = false;
+            apply_category_language_filter(cat_lang_focus_, feedback);
+        }
+        return;
+    }
+    if (input.is_pressed(Action::r3))
+    {
+        cat_lang_open_ = true;
+        feedback.play(audio::Cue::focus);
+        return;
+    }
     if (category_choices_.empty())
         rebuild_category_choices();
     const int n = static_cast<int>(category_choices_.size());
@@ -1376,15 +1776,38 @@ void VodScreen::draw_categories(ui::Canvas &canvas) const
                  c.pinned ? tone::accent : theme.text_muted, gfx::Align::right);
     }
     const ui::Hint hints[] = {{ui::Button::cross, tr("Choisir")},
+                              {ui::Button::right_stick, tr("Langue")},
                               {ui::Button::touchpad, tr("Épingler")},
                               {ui::Button::square, tr("Masquer / Réafficher")},
                               {ui::Button::triangle, categories_show_hidden_ ? tr("Masquer les cachées") : tr("Voir masquées")},
                               {ui::Button::circle, tr("Fermer")}};
     ui::HintLayout layout;
-    layout.size = 28.0f;
-    layout.text_size = 20.0f;
-    layout.item_gap = 28.0f;
+    layout.size = 26.0f;
+    layout.text_size = 18.0f;
+    layout.item_gap = 20.0f;
     layout.cy = 914.0f;
-    draw_hint_row(list, fonts, hints, 5, 290, 1340, layout);
+    draw_hint_row(list, fonts, hints, 6, 290, 1340, layout);
+    if (cat_lang_open_)
+    {
+        list.rounded_rect({0, 0, 1920, 1080}, 0, tone::night.with_alpha(0.62f));
+        list.bordered_rect({620, 120, 680, 840}, 22, Color::rgb(0x11121c), 2.0f, tone::accent);
+        ui::text(list, fonts.semibold, tr("Filtrer par langue"), 668, 184, 34, kWhite);
+        ui::text(list, fonts.regular, tr("Masque automatiquement les catégories d’autres langues."),
+                 668, 220, 18, theme.text_muted);
+        for (int i = 0; i < kCatLangCount; ++i)
+        {
+            const float ry = 250.0f + i * 54.0f;
+            const bool sel = (i == cat_lang_focus_);
+            list.bordered_rect({660, ry, 600, 46}, 10,
+                               sel ? tone::accent.with_alpha(0.22f) : kWhite.with_alpha(0.04f),
+                               sel ? 2.0f : 1.0f, sel ? tone::accent : theme.outline.with_alpha(0.35f));
+            const std::string lbl = i == 0 ? std::string(tr("Toutes les catégories"))
+                                           : std::string(kCatLangChoices[i].label) + "  (" +
+                                                 kCatLangChoices[i].code + ")";
+            const auto &lface = face_for(fonts, sel ? fonts.semibold : fonts.regular, lbl);
+            ui::text(list, lface, readable(lface, lbl), 684, ry + 31, 21,
+                     sel ? tone::accent : kWhite);
+        }
+    }
 }
 } // namespace ptv

@@ -4,6 +4,7 @@
 #pragma once
 #include "tv/shared.hpp"
 #include "ui/glyphs.hpp"
+#include <unordered_map>
 namespace ptv
 {
 class VodScreen
@@ -85,17 +86,23 @@ class VodScreen
     void open_categories();
     void draw_categories(ui::Canvas &) const;
     void handle_categories(const InputFrame &, ui::Feedback &);
+    void apply_category_language_filter(int lang_index, ui::Feedback &);
     // A row that stands for one movie or episode, with its artwork beside it.
     static bool shows_a_title(const Row &row);
     const Row *focused() const;
     Shared &shared_;
     std::vector<Row> rows_;
+    // Movie quality variants grouped by normalized (title, year), indexed by primary catalog item.
+    std::unordered_map<unsigned, std::vector<unsigned>> movie_variants_;
+    int detail_variant_ = 0;
     unsigned revision_ = ~0u, model_revision_ = ~0u, counts_revision_ = ~0u;
     int top_ = 0;
     std::array<int, kLetterCount> letter_starts_{};
     bool letters_focused_ = false;
     bool details_open_ = false, filters_open_ = false, categories_open_ = false;
     bool categories_show_hidden_ = false;
+    bool cat_lang_open_ = false;
+    int cat_lang_focus_ = 0;
     int filter_focus_ = 0;
     int category_focus_ = 0, category_top_ = 0;
     std::vector<CategoryChoice> category_choices_;
