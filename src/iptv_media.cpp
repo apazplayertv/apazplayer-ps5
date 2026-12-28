@@ -617,13 +617,24 @@ int ReadMedia(const MediaInput &input, const MediaOutput &output, std::string *e
     }
     if (video < 0)
         return fail("This video needs an H.264 or HEVC video track.");
-    if (hls)
-        std::stable_sort(tracks.begin(), tracks.end(),
-                         [&](int a, int b)
-                         {
-                             return (r.demux->streams[a]->disposition & AV_DISPOSITION_DEFAULT) >
-                                    (r.demux->streams[b]->disposition & AV_DISPOSITION_DEFAULT);
-                         });
+    // Always prefer normal (non-AD / non-commentary) tracks, then default tracks, across MP4/MKV/HLS.
+    std::stable_sort(tracks.begin(), tracks.end(),
+                     [&](int a, int b)
+                     {
+                         const auto da = r.demux->streams[a]->disposition;
+                         const auto db = r.demux->streams[b]->disposition;
+                         const int a_aux =
+                             ((da & AV_DISPOSITION_VISUAL_IMPAIRED) ? 1 : 0) |
+                             ((da & AV_DISPOSITION_COMMENT) ? 1 : 0);
+                         const int b_aux =
+                             ((db & AV_DISPOSITION_VISUAL_IMPAIRED) ? 1 : 0) |
+                             ((db & AV_DISPOSITION_COMMENT) ? 1 : 0);
+                         if (a_aux != b_aux)
+                             return a_aux < b_aux;
+                         const int a_def = (da & AV_DISPOSITION_DEFAULT) ? 1 : 0;
+                         const int b_def = (db & AV_DISPOSITION_DEFAULT) ? 1 : 0;
+                         return a_def > b_def;
+                     });
     const auto *v = r.demux->streams[video]->codecpar;
     if (v->width <= 0 || v->height <= 0 || v->width > 3840 || v->height > 2160)
         return fail("This video's resolution is not supported.");
