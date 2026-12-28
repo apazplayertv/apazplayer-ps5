@@ -180,11 +180,22 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
     if(details_open_)
     {
         const bool is_resume = detail_item_.cinema_kind < 0 && detail_item_.on_demand;
-        if(input.is_pressed(Action::back)||input.is_pressed(Action::west)){details_open_=false;return;}
-        if(is_resume && (input.nav==Direction::left||input.nav==Direction::right))
+        const bool can_fav = detail_item_.cinema_kind >= 0 && detail_item_.cinema_kind <= 2;
+        const int max_action = is_resume ? 2 : (can_fav ? 1 : 0);
+        if(input.is_pressed(Action::back)){details_open_=false;return;}
+        if(max_action > 0 && (input.nav==Direction::left||input.nav==Direction::right))
         {
-            detail_action_=std::clamp(detail_action_+(input.nav==Direction::left?-1:1),0,2);
+            detail_action_=std::clamp(detail_action_+(input.nav==Direction::left?-1:1),0,max_action);
             feedback.play(audio::Cue::focus);
+            return;
+        }
+        if(can_fav && input.is_pressed(Action::west))
+        {
+            const bool added=!is_saved(detail_item_);
+            const bool ok=shared_.model.toggle_cinema_favorite(detail_item_);
+            if(ok)shared_.toasts.push(ui::StatusKind::info,added?tr("Ajouté à Ma liste."):tr("Retiré de Ma liste."));
+            feedback.play(ok?audio::Cue::select:audio::Cue::error);
+            update();
             return;
         }
         if(input.is_pressed(Action::confirm))
@@ -202,6 +213,14 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
                 details_open_=false;
                 shared_.toasts.push(ui::StatusKind::info,tr("Retiré de Reprendre la lecture."));
                 feedback.play(audio::Cue::select);
+                update();
+            }
+            else if(can_fav && detail_action_==1)
+            {
+                const bool added=!is_saved(detail_item_);
+                const bool ok=shared_.model.toggle_cinema_favorite(detail_item_);
+                if(ok)shared_.toasts.push(ui::StatusKind::info,added?tr("Ajouté à Ma liste."):tr("Retiré de Ma liste."));
+                feedback.play(ok?audio::Cue::select:audio::Cue::error);
                 update();
             }
             else
@@ -245,7 +264,7 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
             if(featured_.empty()){library_requested_=true;library_kind_=0;return;}
             if(hero_action_==0)activate(featured_[hero_],feedback);
             else if(hero_action_==1){shared_.model.toggle_cinema_favorite(featured_[hero_]);update();}
-            else{detail_item_=featured_[hero_];details_open_=true;shared_.model.request_cinema_details(detail_item_);}
+            else{detail_item_=shared_.model.describe_cinema(featured_[hero_]);detail_action_=0;details_open_=true;shared_.model.request_cinema_details(detail_item_);}
         }
     }
     else
@@ -255,7 +274,19 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
         if(input.is_pressed(Action::jump_next))move=visible;
         if(input.is_pressed(Action::jump_prev))move=-visible;
         at=std::clamp(at+move,0,count-1);top_[row_]=std::clamp(top_[row_],std::max(0,at-visible+1),at);
-        if(input.is_pressed(Action::confirm))activate(shelves_[row_].items[at],feedback);
+        if(input.is_pressed(Action::confirm))
+        {
+            const auto &picked=shelves_[row_].items[at];
+            if(picked.cinema_kind==0 || (picked.cinema_kind<0 && picked.on_demand))
+            {
+                detail_item_=shared_.model.describe_cinema(picked);
+                detail_action_=0;
+                details_open_=true;
+                shared_.model.request_cinema_details(detail_item_);
+                feedback.play(audio::Cue::select);
+            }
+            else activate(picked,feedback);
+        }
         if(input.is_pressed(Action::west))
         {
             if(shelves_[row_].kind<0 && shelves_[row_].items[at].on_demand)
@@ -267,13 +298,16 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
             }
             else
             {
-                shared_.model.toggle_cinema_favorite(shelves_[row_].items[at]);
+                const bool added=!is_saved(shelves_[row_].items[at]);
+                const bool ok=shared_.model.toggle_cinema_favorite(shelves_[row_].items[at]);
+                if(ok)shared_.toasts.push(ui::StatusKind::info,added?tr("Ajouté à Ma liste."):tr("Retiré de Ma liste."));
+                feedback.play(ok?audio::Cue::select:audio::Cue::error);
                 update();
             }
         }
         if(input.is_pressed(Action::touch))
         {
-            detail_item_=shelves_[row_].items[at];
+            detail_item_=shared_.model.describe_cinema(shelves_[row_].items[at]);
             detail_action_=0;
             details_open_=true;
             shared_.model.request_cinema_details(detail_item_);
@@ -296,9 +330,27 @@ void HomeScreen::handle_saved(const InputFrame &input,ui::Feedback &feedback)
     saved_focus_=std::clamp(saved_focus_+move,0,std::max(0,int(saved_grid_.size())-1));
     if(saved_grid_.empty())return;
     const auto item=saved_grid_[saved_focus_];
-    if(input.is_pressed(Action::confirm))activate(item,feedback);
-    if(input.is_pressed(Action::west)){shared_.model.toggle_cinema_favorite(item);update();}
-    if(input.is_pressed(Action::touch)){detail_item_=item;details_open_=true;shared_.model.request_cinema_details(detail_item_);}
+    if(input.is_pressed(Action::confirm))
+    {
+        if(item.cinema_kind==0)
+        {
+            detail_item_=shared_.model.describe_cinema(item);
+            detail_action_=0;
+            details_open_=true;
+            shared_.model.request_cinema_details(detail_item_);
+            feedback.play(audio::Cue::select);
+        }
+        else activate(item,feedback);
+    }
+    if(input.is_pressed(Action::west))
+    {
+        const bool added=!is_saved(item);
+        const bool ok=shared_.model.toggle_cinema_favorite(item);
+        if(ok)shared_.toasts.push(ui::StatusKind::info,added?tr("Ajouté à Ma liste."):tr("Retiré de Ma liste."));
+        feedback.play(ok?audio::Cue::select:audio::Cue::error);
+        update();
+    }
+    if(input.is_pressed(Action::touch)){detail_item_=shared_.model.describe_cinema(item);detail_action_=0;details_open_=true;shared_.model.request_cinema_details(detail_item_);}
 }
 std::vector<std::string> HomeScreen::image_urls() const
 {
@@ -325,13 +377,38 @@ void HomeScreen::details(ui::Canvas &canvas) const
     auto &draw=canvas.list;const auto &fonts=canvas.fonts;
     draw.rounded_rect({0,140,1920,850},0,tone::night.with_alpha(.94f));
     const Rect modal{280,200,1360,690};draw.bordered_rect(modal,20,tone::panel,1,kWhite.with_alpha(.12f));
-    cover(draw,{314,234,320,470},shared_.images.find(detail_item_.logo));
+    const Rect cover_box{314,234,320,470};
+    const auto cover_img=shared_.images.find(detail_item_.logo);
+    if(cover_img.id&&cover_img.width>0&&cover_img.height>0)cover(draw,cover_box,cover_img);
+    else
+    {
+        const auto colors=art_colors(detail_item_.title);
+        draw.bordered_rect(cover_box,12,tone::panel_lit,1,shared_.theme.outline);
+        draw.rounded_rect({cover_box.x+12,cover_box.y+12,cover_box.w-24,cover_box.h-24},8,colors.bottom.with_alpha(.45f));
+        iptv::Channel named;named.name=detail_item_.title;
+        const auto initials=monogram(named);
+        const auto &mface=face_for(fonts,fonts.display,initials);
+        ui::text(draw,mface,readable(mface,initials),cover_box.cx(),cover_box.cy()+18,64,tone::accent,gfx::Align::center);
+    }
     const auto &face=title_face(fonts,detail_item_.title);
     ui::paragraph(draw,face,readable(face,detail_item_.title),680,300,43,900,54,shared_.theme.text,3);
-    label(draw,fonts,fonts.regular,detail_item_.year+"   "+detail_item_.genre,680,455,22,880,tone::accent);
+    std::string meta;
+    const auto add_meta=[&](const std::string &part){if(part.empty())return;if(!meta.empty())meta+="   ·   ";meta+=part;};
+    add_meta(detail_item_.year);
+    add_meta(detail_item_.genre);
+    if(!detail_item_.rating.empty())add_meta(std::string("★ ")+detail_item_.rating+" / 10");
+    if(!meta.empty())label(draw,fonts,fonts.regular,meta,680,455,22,880,tone::accent);
     const auto text=detail_item_.plot.empty()?tr("Retrouvez ce programme dans votre catalogue. Les informations détaillées dépendent de votre fournisseur."):detail_item_.plot;
-    const auto &body=face_for(fonts,fonts.regular,text);ui::paragraph(draw,body,readable(body,text),680,510,23,880,36,shared_.theme.text_muted,7);
+    const auto &body=face_for(fonts,fonts.regular,text);
+    const float next_y=ui::paragraph(draw,body,readable(body,text),680,506,23,880,36,shared_.theme.text_muted,6);
+    if(!detail_item_.cast.empty()&&next_y<740)
+    {
+        const std::string cast=std::string(tr("Cast"))+": "+detail_item_.cast;
+        const auto &cface=face_for(fonts,fonts.regular,cast);
+        ui::paragraph(draw,cface,readable(cface,cast),680,next_y+14,20,880,30,shared_.theme.text_muted,2);
+    }
     const bool is_resume = detail_item_.cinema_kind < 0 && detail_item_.on_demand;
+    const bool can_fav = detail_item_.cinema_kind >= 0 && detail_item_.cinema_kind <= 2;
     if(is_resume)
     {
         const char *labels[3] = {tr("▶  Reprendre"), tr("↺  Recommencer"), tr("✕  Retirer")};
@@ -351,8 +428,20 @@ void HomeScreen::details(ui::Canvas &canvas) const
     }
     else
     {
-        draw.rounded_rect({680,800,260,54},9,tone::accent);ui::text(draw,fonts.semibold,tr("Croix · Regarder"),707,835,23,tone::ink);
-        ui::text(draw,fonts.regular,tr("Rond · Fermer"),1320,835,20,shared_.theme.text_muted);
+        const Rect play_btn{680,798,245,56};
+        const bool play_active = detail_action_==0 || !can_fav;
+        draw.rounded_rect(play_btn,10,play_active?tone::accent:tone::panel_lit);
+        if(play_active) draw.bordered_rect(play_btn.inset(-4),13,kClear,2,kWhite);
+        ui::text(draw,fonts.semibold,detail_item_.cinema_kind==1?tr("▶  Voir épisodes"):tr("▶  Regarder"),play_btn.cx(),play_btn.y+36,22,play_active?tone::ink:shared_.theme.text,gfx::Align::center);
+        if(can_fav)
+        {
+            const Rect fav_btn{play_btn.x+play_btn.w+18,798,270,56};
+            const bool fav_active = detail_action_==1;
+            draw.rounded_rect(fav_btn,10,fav_active?tone::accent:tone::panel_lit);
+            if(fav_active) draw.bordered_rect(fav_btn.inset(-4),13,kClear,2,kWhite);
+            ui::text(draw,fonts.semibold,is_saved(detail_item_)?tr("✓  Dans ma liste"):tr("+  Ma liste"),fav_btn.cx(),fav_btn.y+36,22,fav_active?tone::ink:shared_.theme.text,gfx::Align::center);
+        }
+        ui::text(draw,fonts.regular,tr("Rond · Fermer"),1580,835,20,shared_.theme.text_muted,gfx::Align::right);
     }
 }
 void HomeScreen::draw(ui::Canvas &canvas) const
@@ -422,7 +511,7 @@ void HomeScreen::draw(ui::Canvas &canvas) const
         const float y=718+row*shelf_step-scroll;if(y>1020||y+270<142)continue;
         ui::text(draw,fonts.semibold,shelves_[row].title,kMargin,y,29,theme.text);
         if(shelves_[row].kind<0 && row_==int(row))
-            ui::text(draw,fonts.regular,tr("Carré · Retirer   ·   Pavé tactile · Recommencer"),1720,y,18,theme.text_muted,gfx::Align::right);
+            ui::text(draw,fonts.regular,tr("Carré · Retirer   ·   Croix · Options"),1720,y,18,theme.text_muted,gfx::Align::right);
         ui::text(draw,fonts.regular,"‹    ›",1824,y,27,tone::accent,gfx::Align::right);
         for(int at=top_[row];at<int(shelves_[row].items.size())&&at<top_[row]+visible;++at)
             tile(canvas,shared_,shelves_[row].items[at],{kMargin+(at-top_[row])*card_step,y+24,card_width,158},row_==int(row)&&at==focus_[row]);

@@ -333,7 +333,7 @@ class Model
         std::uint64_t position_us = 0, duration_us = 0;
         int cinema_kind = -1; // -1 resume, 0 movie, 1 series, 2 live
         std::uint64_t source = 0;
-        std::string plot{}, year{}, rating{}, genre{};
+        std::string plot{}, year{}, rating{}, genre{}, cast{};
     };
     std::array<std::vector<HomeItem>, 3> home_items() const;
     void enable_cinema(bool enabled);
@@ -346,6 +346,7 @@ class Model
     std::array<std::vector<HomeItem>,3> cinema_saved_items() const;
     bool toggle_cinema_favorite(const HomeItem &item);
     bool toggle_vod_favorite(unsigned index);
+    bool is_vod_favorite(unsigned index) const;
     int apply_cloud_library_sync(const std::string &json);
     struct CinemaCategory
     {

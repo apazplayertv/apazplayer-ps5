@@ -2442,6 +2442,7 @@ void App::draw_about(ui::Canvas &canvas) const
     draw_mark(draw,179,373,74);
     ui::text(draw,fonts.display,"ApazPlayer",240,391,53,theme.text);
     ui::text(draw,fonts.mono,tr("Version ")+version_,240,436,22,theme.text_muted);
+    ui::text(draw,fonts.semibold,tr("Développé par ApazStudio"),240,468,19,tone::accent);
     ui::paragraph(draw,fonts.regular,tr("Votre lecteur IPTV personnel sur PS5."),144,516,28,1120,40,theme.text,2);
     ui::paragraph(draw,fonts.regular,tr("Retrouvez vos chaînes, films et séries dans une interface conçue pour votre confort."),144,587,25,1120,38,theme.text_muted,3);
     ui::paragraph(draw,fonts.regular,tr("ApazPlayer ne fournit aucun programme. Ajoutez votre propre source dans Sources. Vos favoris et vos réglages restent sur cette console."),144,696,22,1120,33,theme.text_muted,3);
@@ -2535,29 +2536,6 @@ void App::draw_licenses(ui::Canvas &canvas) const
     const auto words = [&](const char *value, Color color, int lines, float size = 22.0f) {
         y = ui::paragraph(list, fonts.regular, value, x, y, size, width, size + 9.0f, color, lines);
     };
-    // Like words, but the lines level with a block on the right stop short of it.
-    const auto beside = [&](const char *value, float clear_x, float clear_bottom, float size)
-    {
-        const float step = size + 9.0f;
-        const gfx::Font &font = *fonts.regular.font;
-        std::vector<std::string> lines = font.wrap(value, size, clear_x - x);
-        std::size_t level = 0;
-        while (level < lines.size() &&
-               y + step * static_cast<float>(level) - size * 0.8f < clear_bottom)
-            ++level;
-        std::string rest;
-        for (std::size_t i = level; i < lines.size(); ++i)
-            rest += (rest.empty() ? "" : " ") + lines[i];
-        lines.resize(level);
-        if (!rest.empty())
-            for (std::string &line : font.wrap(rest, size, width))
-                lines.push_back(std::move(line));
-        for (const std::string &line : lines)
-        {
-            ui::text(list, fonts.regular, line, x, y, size, theme.text);
-            y += step;
-        }
-    };
     const auto rule = [&]()
     {
         list.rounded_rect({x, y - 6.0f, width, 1.0f}, 0.0f, rule_color);
@@ -2569,27 +2547,51 @@ void App::draw_licenses(ui::Canvas &canvas) const
     draw_glass(canvas, theme, kCreditsPanel, 26.0f);
     x = kCreditsPanel.x + 40.0f;
     width = kCreditsPanel.w - 80.0f;
-    y = kCreditsPanel.y + 56.0f;
+    y = kCreditsPanel.y + 52.0f;
+    const float right = x + width;
     ui::text(list, fonts.semibold, tr("PROJECT CREDITS"), x, y, 16.0f, tone::accent,
              gfx::Align::left, 3.0f);
-    // The mark, name and version sit top right, level with the kicker; the
-    // paragraph starts beside them and widens once past.
-    const float right = x + width;
-    const float name_left = right - paint.heading_width("ApazPlayer", 40.0f);
-    draw_mark(list, name_left - 54.0f, y + 20.0f, 68.0f);
-    paint.heading("ApazPlayer", right, y + 20.0f, 40.0f, gfx::Align::right);
-    ui::text(list, fonts.mono, tr("Version ") + version_, right, y + 54.0f, 20.0f, theme.text_muted,
+    // Clean full-width identity header: ApazPlayer on the left, ApazStudio on the right.
+    const float header_y = y + 58.0f;
+    draw_mark(list, x + 30.0f, header_y - 4.0f, 64.0f);
+    paint.heading("ApazPlayer", x + 78.0f, header_y + 4.0f, 40.0f);
+    ui::text(list, fonts.mono, tr("Version ") + version_, x + 78.0f, header_y + 34.0f, 19.0f,
+             theme.text_muted);
+    ui::text(list, fonts.semibold, "ApazStudio", right, header_y + 4.0f, 24.0f, tone::accent,
              gfx::Align::right);
-    const float clear_x = name_left - 116.0f;
-    const float clear_bottom = y + 62.0f;
-    y += 36.0f;
-    beside(tr("ApazPlayer pour PS5. Interface adaptée de notre application Windows, basée sur "
-           "ProsperoTV de BlackBearReloaded, ThatGuyKalvin et ses contributeurs. Logiciel libre "
-           "sous licence GNU GPL, version 3 ou ultérieure."),
-           clear_x, clear_bottom, 23.0f);
+    ui::text(list, fonts.mono, "apazplayer.com", right, header_y + 34.0f, 18.0f, theme.text_muted,
+             gfx::Align::right);
+    y = header_y + 72.0f;
     rule();
-    ui::text(list, fonts.regular, tr("Menu sound effects made with ElevenLabs."), x,
-             kCreditsPanel.y + kCreditsPanel.h - 36.0f, 19.0f, theme.text_muted);
+    // Primary developer credit
+    kicker("APAZSTUDIO");
+    y = ui::paragraph(
+            list, fonts.regular,
+            tr("Développé et maintenu par ApazStudio, studio de développement spécialisé en "
+               "logiciel."),
+            x, y, 22.0f, width, 31.0f, theme.text, 3) +
+        6.0f;
+    y = ui::paragraph(
+            list, fonts.regular,
+            tr("Conception de l’interface PS5, portail QR, 13 langues et optimisations vidéo 4K."),
+            x, y, 20.0f, width, 28.0f, theme.text_muted, 3) +
+        14.0f;
+    rule();
+    // Upstream open-source attribution (GPL-3.0)
+    kicker(tr("BASE TECHNIQUE & LICENCE"));
+    y = ui::paragraph(
+            list, fonts.regular,
+            tr("Basé sur ProsperoTV de BlackBearReloaded, ThatGuyKalvin et ses contributeurs. "
+               "Logiciel libre sous licence GNU GPL, version 3 ou ultérieure."),
+            x, y, 20.0f, width, 28.0f, theme.text_muted, 4) +
+        14.0f;
+    rule();
+    // Third-party components
+    kicker(tr("COMPOSANTS TIERS"));
+    ui::paragraph(list, fonts.regular,
+                  tr("FFmpeg · SQLite · OpenGL · HarfBuzz · FriBidi · ElevenLabs (effets "
+                     "sonores)."),
+                  x, y, 19.0f, width, 27.0f, theme.text_muted, 2);
     list.pop_opacity();
 
     // ---- how channels get here ----

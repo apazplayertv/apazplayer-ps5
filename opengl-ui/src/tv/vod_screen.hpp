@@ -70,6 +70,7 @@ class VodScreen
     int current_letter() const;
     void enter_letters();
     void draw_letters(ui::Canvas &) const;
+    void open_details(unsigned item_index);
     void draw_details(ui::Canvas &) const;
     void draw_filters(ui::Canvas &) const;
     void handle_filters(const InputFrame &);
@@ -99,6 +100,7 @@ class VodScreen
     int category_focus_ = 0, category_top_ = 0;
     std::vector<CategoryChoice> category_choices_;
     float detail_scroll_ = 0;
+    int detail_action_ = 0;
     std::string detail_item_id_;
     // A held L2 or R2 keeps turning pages, faster the longer it is held.
     bool toolbar_focused_=false;

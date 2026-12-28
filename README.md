@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.55`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.56`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.55` (`contentVersion: 01.000.055`) |
+| Version actuelle | `1.0.56` (`contentVersion: 01.000.056`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.56`** | Fiche détaillée à l'ouverture d'un film, d'un épisode ou d'un élément de l'Accueil / Ma liste (Croix → fiche avec boutons **▶ Lire** et **+ Ma liste / ✓ Dans ma liste**), affichage de la note et du casting sur l'Accueil, badge favori `★` sur les affiches de la grille, notifications toast favoris et cohérence des contrôles DualSense. |
 | **`1.0.55`** | Reconnexion automatique HTTP `Range` en lecture VOD (jusqu'à 4 tentatives avec délais progressifs) pour éviter les coupures de films/séries en cas de micro-coupure réseau ou timeout serveur, et traduction du message d'erreur de lecture interrompue. |
 | **`1.0.54`** | Correction des freezes et pertes de cache VOD/Séries au redémarrage : suppression du `QuickCheck` bloquant sur les caches VOD, écriture SQLite rapide en mémoire pour les résumés et annulation propre avant sauvegarde. |
 | **`1.0.53`** | Optimisation majeure de vitesse et de mémoire pour les très gros catalogues de films (100k+ titres) : suppression des doublons dans le cache SQLite, pré-allocation mémoire et court-circuit du parsing. |
@@ -68,7 +69,9 @@ Cette version PS5 est un paquet homebrew non distribué via le PlayStation Store
 
 ### Provenance, Crédits & Différences (GPL-3.0)
 
-ApazPlayer PS5 est dérivé de [ProsperoTV](https://github.com/ThatGuyKalvin/ProsperoTV) et basé sur [`ps5-native-app-boilerplate`](https://github.com/BlackBearReloaded/ps5-native-app-boilerplate) (BlackBearReloaded), tous deux distribués sous licence **GPL-3.0**.
+ApazPlayer PS5 est développé et maintenu par **ApazStudio** (studio de développement spécialisé en logiciel).
+
+Base technique open-source : le projet est dérivé de [ProsperoTV](https://github.com/ThatGuyKalvin/ProsperoTV) et basé sur [`ps5-native-app-boilerplate`](https://github.com/BlackBearReloaded/ps5-native-app-boilerplate) (BlackBearReloaded), tous deux distribués sous licence **GPL-3.0**.
 
 Par rapport à la base d'origine, ApazPlayer PS5 apporte :
 - **Portail web & QR Code natif (`panel.apazplayer.com`)** : affichage sur la TV d'une adresse MAC virtuelle, d'une Device Key et d'un QR Code pour gérer et envoyer ses playlists M3U / Xtream depuis un smartphone sans tout saisir à la manette.

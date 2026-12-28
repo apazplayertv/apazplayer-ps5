@@ -212,7 +212,7 @@ Model::HomeItem Model::describe_cinema(HomeItem item) const
     if(item.cinema_kind<0||item.cinema_kind>1||item.source!=source_id(active_source_))return item;
     const auto &library=item.cinema_kind==0?search_movies_:search_shows_;
     const auto &meta=library.details(item.id);
-    item.plot=meta.plot;item.year=meta.year;item.rating=meta.rating;item.genre=meta.genre;
+    item.plot=meta.plot;item.year=meta.year;item.rating=meta.rating;item.genre=meta.genre;item.cast=meta.cast;
     if(!meta.poster.empty())item.logo=meta.poster;
     return item;
 }
@@ -293,13 +293,20 @@ std::array<std::vector<Model::HomeItem>,3> Model::cinema_saved_items() const
         if(!search_vod_allowed(item)||hidden_channels_.contains(saved.id))continue;
         HomeItem card{saved.id,std::string(item.name),std::string(item.group_title),std::string(item.tvg_logo)};
         card.cinema_kind=saved.kind;card.source=source;card.on_demand=true;
-        const auto &meta=lib.details(item.id);card.plot=meta.plot;card.year=meta.year;card.rating=meta.rating;card.genre=meta.genre;
+        const auto &meta=lib.details(item.id);card.plot=meta.plot;card.year=meta.year;card.rating=meta.rating;card.genre=meta.genre;card.cast=meta.cast;
         if(!meta.poster.empty())card.logo=meta.poster;
         rows[saved.kind].push_back(std::move(card));
     }
     rows[2]=home_items()[1];
     for(auto &item:rows[2]){item.cinema_kind=2;item.source=source;}
     return rows;
+}
+bool Model::is_vod_favorite(unsigned index) const
+{
+    if(index>=vod_.catalog().size() || (view.vod_kind!=0 && view.vod_kind!=1))return false;
+    const auto row=vod_.catalog()[index];
+    const auto saved=library_.media_favorites(source_id(active_source_));
+    return std::any_of(saved.begin(),saved.end(),[&](const auto &v){return v.id==row.id&&v.kind==view.vod_kind;});
 }
 bool Model::toggle_vod_favorite(unsigned index)
 {

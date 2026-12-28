@@ -378,6 +378,14 @@ bool VodScreen::back()
     sync();
     return true;
 }
+void VodScreen::open_details(unsigned item_index)
+{
+    details_open_ = true;
+    detail_item_id_ = shared_.model.vod().catalog()[item_index].id;
+    detail_scroll_ = 0;
+    detail_action_ = 0;
+    shared_.model.vod().request_details(item_index);
+}
 void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
 {
     auto &model = shared_.model;
@@ -394,18 +402,45 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
     }
     if (details_open_)
     {
+        const bool can_fav = view.vod_kind == int(VodKind::movies);
+        if (can_fav && (input.nav == Direction::left || input.nav == Direction::right))
+        {
+            detail_action_ = std::clamp(detail_action_ + (input.nav == Direction::left ? -1 : 1), 0, 1);
+            feedback.play(audio::Cue::focus);
+            return;
+        }
         if (input.nav == Direction::down)
             detail_scroll_ = std::min(2400.0f, detail_scroll_ + 80);
         if (input.nav == Direction::up)
             detail_scroll_ = std::max(0.0f, detail_scroll_ - 80);
-        if (input.is_pressed(Action::west))
+        if (can_fav && input.is_pressed(Action::west) && focused() && focused()->kind == Kind::item)
         {
-            details_open_ = false;
+            const bool added = !model.is_vod_favorite(focused()->item);
+            const bool ok = model.toggle_vod_favorite(focused()->item);
+            if (ok)
+                shared_.toasts.push(ui::StatusKind::info,
+                                    added ? tr("Ajouté à Ma liste.") : tr("Retiré de Ma liste."));
+            feedback.play(ok ? audio::Cue::select : audio::Cue::error);
             return;
         }
-        if (!input.is_pressed(Action::confirm))
+        if (input.is_pressed(Action::confirm) && focused() && focused()->kind == Kind::item)
+        {
+            if (can_fav && detail_action_ == 1)
+            {
+                const bool added = !model.is_vod_favorite(focused()->item);
+                const bool ok = model.toggle_vod_favorite(focused()->item);
+                if (ok)
+                    shared_.toasts.push(ui::StatusKind::info,
+                                        added ? tr("Ajouté à Ma liste.") : tr("Retiré de Ma liste."));
+                feedback.play(ok ? audio::Cue::select : audio::Cue::error);
+                return;
+            }
+            details_open_ = false;
+            if (model.play_vod(focused()->item))
+                feedback.play(audio::Cue::select);
             return;
-        details_open_ = false;
+        }
+        return;
     }
     if(columns()>1 && !letters_focused_)
     {
@@ -461,16 +496,16 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
     }
     if (input.is_pressed(Action::west) && focused() && focused()->kind == Kind::item && view.vod_kind!=int(VodKind::episodes))
     {
+        const bool added = !model.is_vod_favorite(focused()->item);
         const bool ok=model.toggle_vod_favorite(focused()->item);
+        if (ok)
+            shared_.toasts.push(ui::StatusKind::info,
+                                added ? tr("Ajouté à Ma liste.") : tr("Retiré de Ma liste."));
         feedback.play(ok?audio::Cue::select:audio::Cue::error);return;
     }
-    if (((input.is_pressed(Action::touch) && focused() && focused()->kind==Kind::item) ||
-         (input.is_pressed(Action::west) && view.vod_kind==int(VodKind::episodes))) && focused())
+    if (input.is_pressed(Action::touch) && focused() && focused()->kind == Kind::item)
     {
-        details_open_ = true;
-        detail_item_id_ = model.vod().catalog()[focused()->item].id;
-        detail_scroll_ = 0;
-        model.vod().request_details(focused()->item);
+        open_details(focused()->item);
         return;
     }
     if (input.is_pressed(Action::touch) && view.vod_all && columns() > 1)
@@ -611,8 +646,8 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
     }
     else
     {
-        if (model.play_vod(row.item))
-            feedback.play(audio::Cue::select);
+        open_details(row.item);
+        feedback.play(audio::Cue::select);
         return;
     }
     feedback.play(audio::Cue::select);
@@ -754,6 +789,15 @@ void VodScreen::draw(ui::Canvas &canvas) const
                      shows_a_title(row) ? tr("Artwork unavailable") : tr("Collection"), box.cx(),
                      box.y + box.h - 34, 16, muted, gfx::Align::center);
         }
+        if (row.kind == Kind::item &&
+            (view.vod_kind == int(VodKind::movies) || view.vod_kind == int(VodKind::series)) &&
+            model.is_vod_favorite(row.item))
+        {
+            const Rect badge{box.x + box.w - 46.0f, box.y + 10.0f, 36.0f, 36.0f};
+            draw.bordered_rect(badge, 18.0f, tone::night.with_alpha(0.84f), 1.5f, tone::accent);
+            ui::text(draw, fonts.semibold, "★", badge.cx(), badge.cy() + 7.5f, 20.0f, tone::accent,
+                     gfx::Align::center);
+        }
     };
     if (view.vod_kind < 0)
     {
@@ -866,18 +910,16 @@ int VodScreen::hints(ui::Hint *out, int capacity) const
     ui::Hint hints[7];
     int count = 0;
     if (!focused() || focused()->count != 0)
-        hints[count++] = {ui::Button::cross, tr("Open / Watch")};
+        hints[count++] = {ui::Button::cross,
+                          shared_.model.view.vod_kind == static_cast<int>(VodKind::series)
+                              ? tr("Ouvrir")
+                              : tr("Fiche / Lire")};
     if (shared_.model.view.vod_kind >= 0)
     {
         if (focused() && focused()->kind == Kind::item)
         {
-            if (shared_.model.view.vod_kind == static_cast<int>(VodKind::episodes))
-                hints[count++] = {ui::Button::square, tr("Details")};
-            else
-            {
+            if (shared_.model.view.vod_kind != static_cast<int>(VodKind::episodes))
                 hints[count++] = {ui::Button::square, tr("Favori")};
-                hints[count++] = {ui::Button::touchpad, tr("Details")};
-            }
         }
         else if (shared_.model.view.vod_all && columns() > 1)
             hints[count++] = {ui::Button::touchpad, tr("Categories")};
@@ -1005,59 +1047,109 @@ void VodScreen::draw_details(ui::Canvas &canvas) const
     if (!row || row->kind != Kind::item)
         return;
     const auto &model = shared_.model;
+    const auto &view = model.view;
+    const auto &fonts = canvas.fonts;
     const auto item = model.vod().catalog()[row->item];
     const auto &details = model.vod().details(item.id);
+    const bool can_fav = view.vod_kind == int(VodKind::movies);
+    const bool is_fav = can_fav && model.is_vod_favorite(row->item);
     auto &list = canvas.list;
-    list.rounded_rect({90, 120, 1740, 815}, 24, Color::rgb(0x11121c));
-    const auto &title = face_for(canvas.fonts, canvas.fonts.semibold, item.name);
-    ui::text(list, title, title.font->fit(readable(title, item.name), 36, 1610), 140, 183, 36,
+    list.rounded_rect({0, 0, 1920, 1080}, 0, tone::night.with_alpha(0.84f));
+    list.bordered_rect({90, 120, 1740, 815}, 24, Color::rgb(0x11121c), 1.5f,
+                       shared_.theme.outline);
+    const auto &title = face_for(fonts, fonts.semibold, item.name);
+    ui::text(list, title, title.font->fit(readable(title, item.name), 38, 1610), 140, 186, 38,
              kWhite);
-    const std::string summary =
-        details.year + (details.genre.empty() ? "" : "  /  " + details.genre) +
-        (details.rating.empty()
-             ? ""
-             : std::string("  /  ") + tr("Rating") + " " + details.rating + " / 10");
-    const auto &summary_face = face_for(canvas.fonts, canvas.fonts.regular, summary);
-    ui::text(list, summary_face, summary_face.font->fit(readable(summary_face, summary), 24, 1560),
-             140, 230, 24, tone::accent);
+    std::string summary;
+    const auto add_meta = [&](const std::string &part)
+    {
+        if (part.empty())
+            return;
+        if (!summary.empty())
+            summary += "   ·   ";
+        summary += part;
+    };
+    add_meta(details.year);
+    add_meta(details.genre);
+    if (!details.rating.empty())
+        add_meta(std::string("★ ") + details.rating + " / 10");
+    if (!summary.empty())
+    {
+        const auto &summary_face = face_for(fonts, fonts.regular, summary);
+        ui::text(list, summary_face, summary_face.font->fit(readable(summary_face, summary), 24, 1560),
+                 140, 232, 24, tone::accent);
+    }
     const auto urls = image_urls();
     const auto image = urls.empty() ? ImageTexture{} : shared_.images.find(urls.front());
     const Rect cover{140, 270, 320, 480};
-    if (image.id)
+    if (image.id && image.width > 0 && image.height > 0)
     {
         const float scale = std::min(cover.w / image.width, cover.h / image.height);
         const float w = image.width * scale, h = image.height * scale;
-        list.image(image.id, {cover.cx() - w / 2, cover.cy() - h / 2, w, h}, {0, 0, 1, 1}, kWhite);
+        list.image(image.id, {cover.cx() - w / 2, cover.cy() - h / 2, w, h}, {0, 0, 1, 1}, kWhite,
+                   10.0f);
     }
-    list.push_clip({510, 270, 1240, 540});
+    else
+    {
+        const auto colors = art_colors(item.name);
+        list.bordered_rect(cover, 12, tone::panel, 1.0f, shared_.theme.outline);
+        list.rounded_rect({cover.x + 12, cover.y + 12, cover.w - 24, cover.h - 24}, 8,
+                          colors.bottom.with_alpha(0.45f));
+        iptv::Channel named;
+        named.name = item.name;
+        const auto initials = monogram(named);
+        const auto &mface = face_for(fonts, fonts.display, initials);
+        ui::text(list, mface, readable(mface, initials), cover.cx(), cover.cy() + 18, 64,
+                 tone::accent, gfx::Align::center);
+        ui::text(list, fonts.regular, tr("Artwork unavailable"), cover.cx(), cover.y + cover.h - 36,
+                 18, shared_.theme.text_muted, gfx::Align::center);
+    }
+    list.push_clip({510, 270, 1240, 490});
     float y = 302 - detail_scroll_;
     const std::string plot = !details.plot.empty() ? details.plot
                              : model.vod().details_loading(item.id)
                                  ? tr("Loading title details...")
                                  : tr("No synopsis supplied by the provider.");
-    const auto &plot_face = face_for(canvas.fonts, canvas.fonts.regular, plot);
+    const auto &plot_face = face_for(fonts, fonts.regular, plot);
     y = ui::paragraph(list, plot_face, readable(plot_face, plot), 510, y, 27, 1210, 39, kWhite,
                       200) +
         35;
     if (!details.cast.empty())
     {
         const std::string cast = std::string(tr("Cast")) + ": " + details.cast;
-        const auto &cast_face = face_for(canvas.fonts, canvas.fonts.regular, cast);
+        const auto &cast_face = face_for(fonts, fonts.regular, cast);
         ui::paragraph(list, cast_face, readable(cast_face, cast), 510, y, 24, 1210, 36,
                       shared_.theme.text_muted, 100);
     }
     list.pop_clip();
-    const ui::Hint hints[] = {{ui::Button::dpad, tr("Scroll")},
-                              {ui::Button::cross, tr("Open / Watch")},
-                              {ui::Button::circle, tr("Back")}};
+    const Rect play_btn{510, 800, 230, 56};
+    const bool play_active = detail_action_ == 0 || !can_fav;
+    list.rounded_rect(play_btn, 10, play_active ? tone::accent : tone::panel_lit);
+    if (play_active)
+        list.bordered_rect(play_btn.inset(-4), 13, kClear, 2, kWhite);
+    ui::text(list, fonts.semibold, tr("▶  Lire"), play_btn.cx(), play_btn.y + 36, 23,
+             play_active ? tone::ink : kWhite, gfx::Align::center);
+    if (can_fav)
+    {
+        const Rect fav_btn{play_btn.x + play_btn.w + 20, 800, 280, 56};
+        const bool fav_active = detail_action_ == 1;
+        list.rounded_rect(fav_btn, 10, fav_active ? tone::accent : tone::panel_lit);
+        if (fav_active)
+            list.bordered_rect(fav_btn.inset(-4), 13, kClear, 2, kWhite);
+        ui::text(list, fonts.semibold, is_fav ? tr("✓  Dans ma liste") : tr("+  Ma liste"),
+                 fav_btn.cx(), fav_btn.y + 36, 22, fav_active ? tone::ink : kWhite,
+                 gfx::Align::center);
+    }
+    const ui::Hint hints[] = {{ui::Button::dpad, tr("Défiler")},
+                              {ui::Button::circle, tr("Retour")}};
     ui::HintLayout layout;
-    layout.size = 32.0f;
-    layout.text_size = 23.0f;
-    layout.item_gap = 34.0f;
-    layout.cy = 858.0f;
-    draw_hint_row(list, canvas.fonts, hints, 3, 140, 1640, layout);
-    ui::text(list, canvas.fonts.regular,
-             canvas.fonts.regular.font->fit(model.vod().status(), 20, 1570), 140, 905, 20,
+    layout.size = 30.0f;
+    layout.text_size = 21.0f;
+    layout.item_gap = 28.0f;
+    layout.cy = 828.0f;
+    draw_hint_row(list, fonts, hints, 2, 1380, 410, layout);
+    ui::text(list, fonts.regular,
+             fonts.regular.font->fit(model.vod().status(), 20, 1570), 140, 905, 20,
              shared_.theme.text_muted);
 }
 void VodScreen::rebuild_category_choices()
