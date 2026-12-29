@@ -2754,7 +2754,7 @@ int RunHls(const char *source_url, StreamRunner *runner, std::uint8_t *read_buff
 int RunContainer(const char *url, StreamRunner *runner, const iptv::http::RequestHeaders *headers,
                  const std::string *manifest)
 {
-    constexpr unsigned kMaxReadRetries = 4u;
+    constexpr unsigned kMaxReadRetries = 6u;
     struct File
     {
         std::string url;
@@ -2775,7 +2775,8 @@ int RunContainer(const char *url, StreamRunner *runner, const iptv::http::Reques
         }
         bool wait_before_retry(unsigned attempt) const
         {
-            static constexpr unsigned kDelaysMs[kMaxReadRetries] = {250u, 600u, 1200u, 2000u};
+            static constexpr unsigned kDelaysMs[kMaxReadRetries] = {250u, 500u, 1000u, 2000u, 3000u,
+                                                                    4000u};
             const unsigned delay_ms = kDelaysMs[std::min<unsigned>(attempt, kMaxReadRetries - 1u)];
             for (unsigned elapsed = 0; elapsed < delay_ms; elapsed += 50u)
             {
@@ -2847,7 +2848,7 @@ int RunContainer(const char *url, StreamRunner *runner, const iptv::http::Reques
                     return 0;
                 if (!request.open)
                 {
-                    if (!open())
+                    if (!open() && !reconnect())
                         return -1;
                 }
                 const int request_bytes =
@@ -2912,6 +2913,7 @@ int RunContainer(const char *url, StreamRunner *runner, const iptv::http::Reques
                            {
                                auto &f = *static_cast<File *>(self);
                                iptv::http::CloseStream(&f.request);
+                               f.read_retries = 0;
                                return f.position = at;
                            },
                            [](void *self) { return static_cast<File *>(self)->size; },
