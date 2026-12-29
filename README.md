@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.66`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.67`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.66` (`contentVersion: 01.000.066`) |
+| Version actuelle | `1.0.67` (`contentVersion: 01.000.067`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.67`** | Suppression des doubles téléchargements en file d'attente lors d'une synchronisation déjà en cours sur la même source, et affichage du compteur de chaînes chargées en direct dans la notification *"Mise à jour en cours"*. |
 | **`1.0.66`** | Amélioration générale de la fluidité et de la réactivité, expérience de lecture 4K et séries encore plus stable, et optimisation des performances globales ainsi que de la synchronisation de votre bibliothèque. |
 | **`1.0.65`** | Reconnexion HTTP `Range` renforcée en lecture VOD 4K (6 tentatives avec délais progressifs jusqu'à ~10,75 s), reprise automatique si l'ouverture échoue après un saut dans le film (*seek*) et réinitialisation du budget de tentatives à chaque *seek* pour réduire les coupures. |
 | **`1.0.64`** | Suppression définitive synchronisée dans *Reprendre la lecture* (`removed_history_keys` / `removed_resume_keys`) sur **tous les profils** (Principal, Famille, Invité, Enfants) : un titre retiré sur PS5 disparaît aussi sur Windows & Android et ne revient plus. |

@@ -1129,8 +1129,11 @@ void Model::use_source(iptv::SourceKind source)
                 is_set_up(source) ? 1 : 0, refresh_thread_ != nullptr ? 1 : 0);
     if (refresh_thread_ != nullptr)
     {
-        notify(Level::warning, tr("An update is running"),
-               tr("Wait for it to finish, then choose the source again."));
+        const unsigned loaded = refresh_count_.load(std::memory_order_relaxed);
+        std::string detail = tr("Wait for it to finish, then choose the source again.");
+        if (loaded > 0)
+            detail = std::to_string(loaded) + " — " + detail;
+        notify(Level::warning, tr("An update is running"), detail);
         return;
     }
     if (!is_set_up(source))
@@ -1164,8 +1167,11 @@ void Model::edit_source(iptv::SourceKind source)
         return;
     if (refresh_thread_ != nullptr)
     {
-        notify(Level::warning, tr("An update is running"),
-               tr("Wait for it to finish, then edit the source."));
+        const unsigned loaded = refresh_count_.load(std::memory_order_relaxed);
+        std::string detail = tr("Wait for it to finish, then edit the source.");
+        if (loaded > 0)
+            detail = std::to_string(loaded) + " — " + detail;
+        notify(Level::warning, tr("An update is running"), detail);
         return;
     }
     if (!keyboard_ready_)
@@ -1380,7 +1386,9 @@ void Model::refresh()
                 refresh_thread_ != nullptr ? 1 : 0);
     if (refresh_thread_ != nullptr)
     {
-        refresh_queued_ = true;
+        // Avoid queueing a redundant second full download for the exact same source.
+        if (refresh_saved_source_id_ != selected_source_id_ || refresh_source_ != active_source_)
+            refresh_queued_ = true;
         return;
     }
     refresh_queued_ = false;

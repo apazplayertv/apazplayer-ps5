@@ -304,8 +304,11 @@ void Model::use_saved_source(std::int64_t id)
     enable_cinema(false);
     if (refreshing())
     {
-        notify(Level::warning, tr("An update is running"),
-               tr("Wait for it to finish, then choose a source."));
+        const unsigned loaded = refresh_count_.load(std::memory_order_relaxed);
+        std::string detail = tr("Wait for it to finish, then choose a source.");
+        if (loaded > 0)
+            detail = std::to_string(loaded) + " — " + detail;
+        notify(Level::warning, tr("An update is running"), detail);
         return;
     }
     const auto *source = saved_source(id);
