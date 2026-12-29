@@ -37,8 +37,8 @@ constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.63";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.63 PS5";
+constexpr const char *kAppVersion = "1.0.64";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.64 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -62,6 +62,8 @@ std::string g_pending_library_profile;
 std::string g_active_profile_id = "principal";
 std::string g_pending_profile_snapshot;
 std::string g_pending_profile_snapshot_id;
+std::vector<std::string> g_pending_removed_keys;
+std::string g_pending_removed_profile;
 bool g_force_library_sync = false;
 
 int g_net_samples_ms[3] = {0, 0, 0};
@@ -1423,6 +1425,7 @@ void sync_library_with_panel(const std::string &token)
     // For Principal, push local disk favorites/history; for secondary profiles
     // (Famille, Invité, Enfants), push only that profile's in-memory snapshot.
     std::string snapshot;
+    std::vector<std::string> removed_keys;
     if (is_principal)
     {
         snapshot = build_ps5_library_snapshot();
@@ -1435,6 +1438,44 @@ void sync_library_with_panel(const std::string &token)
             snapshot = std::move(g_pending_profile_snapshot);
             g_pending_profile_snapshot.clear();
             g_pending_profile_snapshot_id.clear();
+        }
+    }
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        if (g_pending_removed_profile == profile_id && !g_pending_removed_keys.empty())
+        {
+            removed_keys = std::move(g_pending_removed_keys);
+            g_pending_removed_keys.clear();
+            g_pending_removed_profile.clear();
+        }
+    }
+    if (!removed_keys.empty())
+    {
+        std::string rhist = "\"removed_history_keys\":[";
+        std::string rpos = "\"removed_resume_keys\":[";
+        for (std::size_t i = 0; i < removed_keys.size(); ++i)
+        {
+            if (i > 0)
+            {
+                rhist.push_back(',');
+                rpos.push_back(',');
+            }
+            const std::string esc = ps5_json_escape(removed_keys[i]);
+            rhist += "\"" + esc + "\"";
+            rpos += "\"apaz-position:" + esc + ":\"";
+        }
+        rhist.push_back(']');
+        rpos.push_back(']');
+        if (!snapshot.empty() && snapshot.back() == '}')
+        {
+            snapshot.pop_back();
+            if (snapshot.size() > 1)
+                snapshot.push_back(',');
+            snapshot += rhist + "," + rpos + "}";
+        }
+        else
+        {
+            snapshot = "{" + rhist + "," + rpos + "}";
         }
     }
     const bool has_local_push = !snapshot.empty();
@@ -1722,6 +1763,25 @@ void license_set_profile_snapshot(const std::string &profile_id, const std::stri
     const std::lock_guard<std::mutex> guard(g_lock);
     g_pending_profile_snapshot_id = clean;
     g_pending_profile_snapshot = json;
+    g_force_library_sync = true;
+}
+
+void license_queue_removed_resume(const std::string &profile_id, const std::string &key)
+{
+    if (key.empty())
+        return;
+    const std::string clean = sanitize_profile_id(profile_id);
+    const std::lock_guard<std::mutex> guard(g_lock);
+    if (g_pending_removed_profile != clean)
+    {
+        g_pending_removed_keys.clear();
+        g_pending_removed_profile = clean;
+    }
+    if (std::find(g_pending_removed_keys.begin(), g_pending_removed_keys.end(), key) == g_pending_removed_keys.end() &&
+        g_pending_removed_keys.size() < 50)
+    {
+        g_pending_removed_keys.push_back(key);
+    }
     g_force_library_sync = true;
 }
 

@@ -135,6 +135,7 @@ bool license_take_playlists(std::vector<RemotePlaylist> *out);
 bool license_take_library_sync(std::string *out);
 void license_set_active_profile(const std::string &profile_id);
 void license_set_profile_snapshot(const std::string &profile_id, const std::string &json);
+void license_queue_removed_resume(const std::string &profile_id, const std::string &key);
 void license_refresh();
 void license_dismiss_welcome();
 

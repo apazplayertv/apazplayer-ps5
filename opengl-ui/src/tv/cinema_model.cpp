@@ -1189,4 +1189,36 @@ std::string Model::build_profile_sync_snapshot() const
     return "{\"watch_history\":" + hist + ",\"resume_positions\":" + pos + "}";
 }
 
+std::string Model::canonical_resume_key(std::string_view id, int cinema_kind) const
+{
+    if (id.empty() || !is_set_up(active_source_))
+        return {};
+    std::string canon_src;
+    if (active_source_ == iptv::SourceKind::Xtream)
+    {
+        std::string server = sync_trim(xtream_.server_url);
+        for (char &c : server)
+            c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c);
+        if (!server.empty() && server.back() != '/')
+            server.push_back('/');
+        canon_src = sync_sha256_hex("apaz-src:xtream|" + server + "|" + sync_trim(xtream_.username) + "|" + xtream_.password).substr(0, 32);
+    }
+    else if (active_source_ == iptv::SourceKind::Custom)
+    {
+        const std::string clean = sync_trim(custom_url_);
+        if (!clean.empty())
+            canon_src = sync_sha256_hex("apaz-src:m3u|" + clean).substr(0, 32);
+    }
+    if (canon_src.size() != 32)
+        return {};
+    const std::string pid = sync_extract_vod_provider_id(id);
+    if (pid.empty())
+        return {};
+    const std::string media_kind = (cinema_kind == 1) ? "series" : "movies";
+    const std::string item_id = sync_hash_vod(canon_src, media_kind, pid);
+    if (item_id.size() != 24)
+        return {};
+    return canon_src + ":" + media_kind + ":" + item_id;
+}
+
 }

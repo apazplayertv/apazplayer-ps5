@@ -350,6 +350,7 @@ class Model
     int apply_cloud_library_sync(const std::string &json);
     void switch_profile_cache(const std::string &profile_id);
     std::string build_profile_sync_snapshot() const;
+    std::string canonical_resume_key(std::string_view id, int cinema_kind) const;
     std::string active_profile_id_ = "principal";
     std::vector<HomeItem> profile_resumes_;
     struct CinemaCategory

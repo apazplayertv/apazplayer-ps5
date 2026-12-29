@@ -265,25 +265,61 @@ bool Model::remove_home_resume(std::string_view id)
 {
     if (id.empty())
         return false;
+    const bool is_principal = (active_profile_id_.empty() || active_profile_id_ == "principal");
+    const std::string prof = is_principal ? "principal" : active_profile_id_;
+    const std::string rid(id);
+    if (!is_principal)
+    {
+        int kind = 0;
+        for (const auto &item : profile_resumes_)
+        {
+            if (item.id == rid)
+            {
+                kind = item.cinema_kind;
+                break;
+            }
+        }
+        const auto before = profile_resumes_.size();
+        std::erase_if(profile_resumes_, [&](const HomeItem &r) { return r.id == rid; });
+        const std::string rkey = canonical_resume_key(rid, kind);
+        if (!rkey.empty())
+            platform::license_queue_removed_resume(prof, rkey);
+        else
+            platform::license_queue_removed_resume(prof, canonical_resume_key(rid, kind == 1 ? 0 : 1));
+        platform::license_set_profile_snapshot(prof, build_profile_sync_snapshot());
+        ++revision_;
+        return profile_resumes_.size() != before;
+    }
     bool ok = library_.save_playback_progress(id, 0, 0);
     // Also clear any older unfinished episodes of the same series so they don't resurface.
     const auto all = library_.unfinished_vod(selected_source_id_, source_id(active_source_));
     std::string target_series;
+    bool is_series = false;
     for (const auto &item : all)
     {
         if (item.channel.id == id && !item.series.empty())
         {
             target_series = item.series;
+            is_series = true;
             break;
         }
     }
     if (!target_series.empty())
     {
+        const std::string parent_key = canonical_resume_key(target_series, 1);
+        if (!parent_key.empty())
+            platform::license_queue_removed_resume(prof, parent_key);
         for (const auto &item : all)
         {
             if (item.series == target_series && item.channel.id != id)
                 ok = library_.save_playback_progress(item.channel.id, 0, 0) && ok;
         }
+    }
+    else
+    {
+        const std::string rkey = canonical_resume_key(rid, is_series ? 1 : 0);
+        if (!rkey.empty())
+            platform::license_queue_removed_resume(prof, rkey);
     }
     ++revision_;
     return ok;
