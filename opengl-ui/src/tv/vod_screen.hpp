@@ -37,6 +37,7 @@ class VodScreen
     bool at_top() const
     {
         return !details_open_ && !filters_open_ && !categories_open_ && !letters_focused_ &&
+               !sidebar_focused_ &&
                (columns()==1 ? shared_.model.view.vod_focus < columns() : toolbar_focused_);
     }
     bool on_letters() const
@@ -67,6 +68,11 @@ class VodScreen
     void sync();
     int columns() const;
     int page_size() const;
+    bool show_sidebar() const;
+    void sync_sidebar();
+    void ensure_sidebar_visible();
+    void handle_sidebar(const InputFrame &, ui::Feedback &);
+    void draw_sidebar(ui::Canvas &) const;
     bool has_letters() const;
     int current_letter() const;
     void enter_letters();
@@ -105,6 +111,9 @@ class VodScreen
     int cat_lang_focus_ = 0;
     int filter_focus_ = 0;
     int category_focus_ = 0, category_top_ = 0;
+    bool sidebar_focused_ = false;
+    int sidebar_focus_ = 0, sidebar_top_ = 0;
+    unsigned sidebar_revision_ = ~0u, sidebar_model_revision_ = ~0u;
     std::vector<CategoryChoice> category_choices_;
     float detail_scroll_ = 0;
     int detail_action_ = 0;

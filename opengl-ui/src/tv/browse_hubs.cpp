@@ -560,8 +560,9 @@ void LiveHub::handle(const InputFrame &input, ui::Feedback &feedback)
         return;
     }
 
-    // Zone::channels (Right panel — 3-column cinema card grid)
-    constexpr int kCols = 3;
+    // Zone::channels (Right panel — 4-column compact cinema card grid)
+    constexpr int kCols = 4;
+    constexpr int kPage = 12;
     if (input.nav == Direction::up && focus_ < kCols)
     {
         zone_ = Zone::toolbar;
@@ -574,14 +575,14 @@ void LiveHub::handle(const InputFrame &input, ui::Feedback &feedback)
     }
     if (input.is_pressed(Action::jump_prev))
     {
-        focus_ = std::max(0, focus_ - 6);
+        focus_ = std::max(0, focus_ - kPage);
         if (!rows_.empty())
             model.view.focused_channel = selected_id();
         return;
     }
     if (input.is_pressed(Action::jump_next))
     {
-        focus_ = std::min(std::max(0, static_cast<int>(rows_.size()) - 1), focus_ + 6);
+        focus_ = std::min(std::max(0, static_cast<int>(rows_.size()) - 1), focus_ + kPage);
         if (!rows_.empty())
             model.view.focused_channel = selected_id();
         return;
@@ -615,8 +616,8 @@ void LiveHub::handle(const InputFrame &input, ui::Feedback &feedback)
 std::vector<std::string> LiveHub::image_urls() const
 {
     std::vector<std::string> result;
-    const int first = std::max(0, focus_ / 3 - 1) * 3;
-    for (int i = first; i < static_cast<int>(rows_.size()) && i < first + 12; ++i)
+    const int first = std::max(0, focus_ / 4 - 1) * 4;
+    for (int i = first; i < static_cast<int>(rows_.size()) && i < first + 20; ++i)
     {
         const auto image = shared_.model.channel(rows_[static_cast<std::size_t>(i)].index).tvg_logo;
         if (!image.empty())
@@ -740,20 +741,20 @@ void LiveHub::draw(ui::Canvas &canvas) const
         const Row &hero_row = rows_[static_cast<std::size_t>(hero_idx)];
         const auto hero = model.channel(hero_row.index);
         const auto hero_art = art_colors(hero.id);
-        const Rect hero_box{right_x, 228.f, right_w, 224.f};
+        const Rect hero_box{right_x, 228.f, right_w, 168.f};
 
         draw.bordered_rect(hero_box, 18, tone::panel, 1.0f, theme.outline);
         // Subtle ambient channel tint across the hero banner (no hard seam)
         draw.rounded_rect({hero_box.x + 1, hero_box.y + 1, hero_box.w - 2, hero_box.h - 2}, 17,
                           hero_art.bottom.with_alpha(0.10f));
 
-        // Large hero channel logo
-        const Rect hlogo{hero_box.x + 30.f, hero_box.y + 30.f, 164.f, 164.f};
-        draw.rounded_rect(hlogo, 22, hero_art.bottom);
+        // Compact hero channel logo
+        const Rect hlogo{hero_box.x + 26.f, hero_box.y + 26.f, 116.f, 116.f};
+        draw.rounded_rect(hlogo, 18, hero_art.bottom);
         const auto h_img = shared_.images.find(hero.tvg_logo);
         if (h_img.id)
         {
-            const float scale = std::min(138.f / h_img.width, 138.f / h_img.height);
+            const float scale = std::min(96.f / h_img.width, 96.f / h_img.height);
             draw.image(h_img.id,
                        {hlogo.cx() - h_img.width * scale / 2, hlogo.cy() - h_img.height * scale / 2,
                         h_img.width * scale, h_img.height * scale},
@@ -761,43 +762,43 @@ void LiveHub::draw(ui::Canvas &canvas) const
         }
         else
         {
-            ui::text(draw, fonts.display, monogram(hero), hlogo.cx(), hlogo.cy() + 18.f, 48.f,
+            ui::text(draw, fonts.display, monogram(hero), hlogo.cx(), hlogo.cy() + 14.f, 38.f,
                      theme.text, gfx::Align::center);
         }
 
         // Top badges row: ● EN DIRECT | 4K/FHD/HD | +N flux
-        float bx = hero_box.x + 222.f;
-        const float by = hero_box.y + 34.f;
-        const Rect live_pill{bx, by, 128.f, 28.f};
-        draw.rounded_rect(live_pill, 14, Color::rgb(0xef4444, 0.22f));
-        draw.circle(live_pill.x + 16.f, live_pill.cy(), 4.5f, Color::rgb(0xef4444));
-        ui::text(draw, fonts.semibold, tr("EN DIRECT"), live_pill.x + 28.f, live_pill.y + 19.f,
-                 14.f, theme.text);
+        float bx = hero_box.x + 164.f;
+        const float by = hero_box.y + 22.f;
+        const Rect live_pill{bx, by, 120.f, 26.f};
+        draw.rounded_rect(live_pill, 13, Color::rgb(0xef4444, 0.22f));
+        draw.circle(live_pill.x + 15.f, live_pill.cy(), 4.0f, Color::rgb(0xef4444));
+        ui::text(draw, fonts.semibold, tr("EN DIRECT"), live_pill.x + 26.f, live_pill.y + 18.f,
+                 13.f, theme.text);
         bx += live_pill.w + 10.f;
 
         if (const char *qbadge = channel_quality_badge(hero.name))
         {
             const bool hi = is_high_quality_badge(qbadge);
-            const float qw = std::max(46.f, fonts.semibold.measure(qbadge, 14.f) + 22.f);
-            const Rect qpill{bx, by, qw, 28.f};
-            draw.rounded_rect(qpill, 14, hi ? tone::accent : tone::panel_lit);
-            ui::text(draw, fonts.semibold, qbadge, qpill.cx(), qpill.y + 19.f, 14.f,
+            const float qw = std::max(44.f, fonts.semibold.measure(qbadge, 13.f) + 20.f);
+            const Rect qpill{bx, by, qw, 26.f};
+            draw.rounded_rect(qpill, 13, hi ? tone::accent : tone::panel_lit);
+            ui::text(draw, fonts.semibold, qbadge, qpill.cx(), qpill.y + 18.f, 13.f,
                      hi ? tone::ink : theme.text, gfx::Align::center);
             bx += qw + 10.f;
         }
         if (hero_row.variants > 1)
         {
             const std::string vtext = "+" + std::to_string(hero_row.variants - 1) + " flux";
-            const float vw = std::max(72.f, fonts.semibold.measure(vtext, 14.f) + 22.f);
-            const Rect vpill{bx, by, vw, 28.f};
-            draw.rounded_rect(vpill, 14, kWhite.with_alpha(0.08f));
-            ui::text(draw, fonts.semibold, vtext, vpill.cx(), vpill.y + 19.f, 14.f,
+            const float vw = std::max(68.f, fonts.semibold.measure(vtext, 13.f) + 20.f);
+            const Rect vpill{bx, by, vw, 26.f};
+            draw.rounded_rect(vpill, 13, kWhite.with_alpha(0.08f));
+            ui::text(draw, fonts.semibold, vtext, vpill.cx(), vpill.y + 18.f, 13.f,
                      theme.text_muted, gfx::Align::center);
         }
 
-        // Large channel title
-        text(draw, fonts, std::string(hero.name), hero_box.x + 222.f, hero_box.y + 106.f, 36.f,
-             hero_box.w - 256.f, theme.text, true);
+        // Channel title
+        text(draw, fonts, std::string(hero.name), hero_box.x + 164.f, hero_box.y + 82.f, 31.f,
+             hero_box.w - 194.f, theme.text, true);
 
         // Subtitle: Category · Current EPG programme (with HH:MM–HH:MM if available)
         const Programme *prog = model.guide().now(hero.id, now);
@@ -810,8 +811,8 @@ void LiveHub::draw(ui::Canvas &canvas) const
             if (prog->start > 0 && prog->end > prog->start)
                 sub_line += "  (" + programme_time(prog->start) + "–" + programme_time(prog->end) + ")";
         }
-        text(draw, fonts, sub_line, hero_box.x + 222.f, hero_box.y + 144.f, 20.f,
-             hero_box.w - 256.f, theme.text_muted);
+        text(draw, fonts, sub_line, hero_box.x + 164.f, hero_box.y + 114.f, 18.f,
+             hero_box.w - 194.f, theme.text_muted);
 
         // Optional thin EPG progress bar when current programme timing is known
         if (prog && prog->start > 0 && prog->end > prog->start && now >= prog->start &&
@@ -820,7 +821,7 @@ void LiveHub::draw(ui::Canvas &canvas) const
             const float ratio = std::clamp(
                 static_cast<float>(now - prog->start) / static_cast<float>(prog->end - prog->start),
                 0.0f, 1.0f);
-            const Rect track{hero_box.x + 222.f, hero_box.y + 158.f, 340.f, 4.f};
+            const Rect track{hero_box.x + 164.f, hero_box.y + 126.f, 340.f, 4.f};
             draw.rounded_rect(track, 2.f, kWhite.with_alpha(0.12f));
             draw.rounded_rect({track.x, track.y, track.w * ratio, track.h}, 2.f, tone::accent);
         }
@@ -832,21 +833,22 @@ void LiveHub::draw(ui::Canvas &canvas) const
             std::string next_line = next_prog->title;
             if (next_prog->start > 0)
                 next_line = programme_time(next_prog->start) + "  ·  " + next_line;
-            text(draw, fonts, next_line, hero_box.x + 222.f, hero_box.y + 190.f, 16.f,
-                 hero_box.w - 256.f, theme.text_muted.with_alpha(0.85f));
+            text(draw, fonts, next_line, hero_box.x + 164.f, hero_box.y + 150.f, 15.f,
+                 hero_box.w - 194.f, theme.text_muted.with_alpha(0.85f));
         }
     }
 
-    // Modern 3-column Cinema Card Grid (2 visible rows below the hero banner)
-    constexpr int kCols = 3;
-    constexpr float kCardW = 400.f;
-    constexpr float kCardH = 228.f;
-    constexpr float kColGap = 19.f;
-    constexpr float kRowGap = 20.f;
-    constexpr float kGridY = 474.f;
+    // Compact 4-column × 3-row Channel Grid (12 visible cards below the hero banner)
+    constexpr int kCols = 4;
+    constexpr int kVisibleCards = 12;
+    constexpr float kCardW = 299.f;
+    constexpr float kCardH = 172.f;
+    constexpr float kColGap = 14.f;
+    constexpr float kRowGap = 14.f;
+    constexpr float kGridY = 416.f;
     const int first = std::max(0, focus_ / kCols - 1) * kCols;
-    draw.push_clip({right_x - 4.f, kGridY - 4.f, right_w + 8.f, 508.f});
-    for (int i = first; i < static_cast<int>(rows_.size()) && i < first + 6; ++i)
+    draw.push_clip({right_x - 4.f, kGridY - 4.f, right_w + 8.f, 560.f});
+    for (int i = first; i < static_cast<int>(rows_.size()) && i < first + kVisibleCards; ++i)
     {
         const Row &row_item = rows_[static_cast<std::size_t>(i)];
         const auto channel = model.channel(row_item.index);
@@ -856,16 +858,16 @@ void LiveHub::draw(ui::Canvas &canvas) const
         const Rect card{right_x + col * (kCardW + kColGap), kGridY + row_slot * (kCardH + kRowGap),
                         kCardW, kCardH};
         const bool focused = (zone_ == Zone::channels && focus_ == i);
-        draw.bordered_rect(card, 16, focused ? tone::panel_lit : tone::panel,
+        draw.bordered_rect(card, 14, focused ? tone::panel_lit : tone::panel,
                            focused ? 2.5f : 1.0f, focused ? tone::accent : theme.outline);
 
-        // Centered channel logo artwork box
-        const Rect logo{card.cx() - 56.f, card.y + 26.f, 112.f, 102.f};
-        draw.rounded_rect(logo, 16, art_colors(channel.id).bottom);
+        // Compact channel logo artwork box (top-left)
+        const Rect logo{card.x + 16.f, card.y + 16.f, 74.f, 68.f};
+        draw.rounded_rect(logo, 12, art_colors(channel.id).bottom);
         const auto image = shared_.images.find(channel.tvg_logo);
         if (image.id)
         {
-            const float scale = std::min(92.f / image.width, 82.f / image.height);
+            const float scale = std::min(60.f / image.width, 54.f / image.height);
             draw.image(image.id,
                        {logo.cx() - image.width * scale / 2, logo.cy() - image.height * scale / 2,
                         image.width * scale, image.height * scale},
@@ -873,7 +875,7 @@ void LiveHub::draw(ui::Canvas &canvas) const
         }
         else
         {
-            ui::text(draw, fonts.display, monogram(channel), logo.cx(), logo.cy() + 12.f, 34.f,
+            ui::text(draw, fonts.display, monogram(channel), logo.cx(), logo.cy() + 9.f, 24.f,
                      theme.text, gfx::Align::center);
         }
 
@@ -881,38 +883,35 @@ void LiveHub::draw(ui::Canvas &canvas) const
         const bool fav = model.is_favorite(channel);
         const char *star = is_cjk ? (fav ? "*" : "") : (fav ? "★" : "☆");
         if (*star)
-            ui::text(draw, fonts.semibold, star, card.x + card.w - 30.f, card.y + 34.f, 22.f,
+            ui::text(draw, fonts.semibold, star, card.x + card.w - 22.f, card.y + 30.f, 19.f,
                      fav ? Color::rgb(0xffd276) : theme.text_muted.with_alpha(0.65f),
                      gfx::Align::center);
 
-        // Bottom-right badge (quality pill 4K/FHD/HD/SD or +N variants)
+        // Quality pill (4K/FHD/HD/SD) or +N variants aligned right under the star
         const char *qbadge = channel_quality_badge(channel.name);
-        float right_reserve = 22.f;
         if (qbadge)
         {
             const bool hi = is_high_quality_badge(qbadge);
-            const float qw = std::max(40.f, fonts.semibold.measure(qbadge, 13.f) + 16.f);
-            const Rect qpill{card.x + card.w - qw - 18.f, card.y + 154.f, qw, 24.f};
+            const float qw = std::max(38.f, fonts.semibold.measure(qbadge, 12.f) + 14.f);
+            const Rect qpill{card.x + card.w - qw - 14.f, card.y + 52.f, qw, 22.f};
             draw.rounded_rect(qpill, 6,
                               hi ? tone::accent.with_alpha(0.22f) : kWhite.with_alpha(0.08f));
-            ui::text(draw, fonts.semibold, qbadge, qpill.cx(), qpill.y + 17.f, 13.f,
+            ui::text(draw, fonts.semibold, qbadge, qpill.cx(), qpill.y + 15.f, 12.f,
                      hi ? tone::accent : theme.text_muted, gfx::Align::center);
-            right_reserve = qw + 30.f;
         }
         else if (row_item.variants > 1)
         {
             const std::string badge = "+" + std::to_string(row_item.variants - 1);
-            const float vw = std::max(38.f, fonts.semibold.measure(badge, 13.f) + 16.f);
-            const Rect vpill{card.x + card.w - vw - 18.f, card.y + 154.f, vw, 24.f};
+            const float vw = std::max(34.f, fonts.semibold.measure(badge, 12.f) + 14.f);
+            const Rect vpill{card.x + card.w - vw - 14.f, card.y + 52.f, vw, 22.f};
             draw.rounded_rect(vpill, 6, tone::accent.with_alpha(0.18f));
-            ui::text(draw, fonts.semibold, badge, vpill.cx(), vpill.y + 17.f, 13.f, tone::accent,
+            ui::text(draw, fonts.semibold, badge, vpill.cx(), vpill.y + 15.f, 12.f, tone::accent,
                      gfx::Align::center);
-            right_reserve = vw + 30.f;
         }
 
-        // Bottom-left channel title + EPG subtitle (or category)
-        text(draw, fonts, std::string(channel.name), card.x + 20.f, card.y + 172.f, 20.f,
-             card.w - 20.f - right_reserve, theme.text, true);
+        // Channel title + EPG subtitle (full card width)
+        text(draw, fonts, std::string(channel.name), card.x + 16.f, card.y + 116.f, 17.f,
+             card.w - 32.f, theme.text, true);
         const Programme *prog = model.guide().now(channel.id, now);
         std::string card_sub;
         if (prog && !prog->title.empty())
@@ -925,7 +924,7 @@ void LiveHub::draw(ui::Canvas &canvas) const
         {
             card_sub = std::string(channel.group_title);
         }
-        text(draw, fonts, card_sub, card.x + 20.f, card.y + 202.f, 15.f, card.w - 40.f,
+        text(draw, fonts, card_sub, card.x + 16.f, card.y + 146.f, 14.f, card.w - 32.f,
              theme.text_muted);
     }
     draw.pop_clip();

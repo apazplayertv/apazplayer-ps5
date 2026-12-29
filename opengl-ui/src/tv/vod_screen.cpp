@@ -277,6 +277,47 @@ int VodScreen::page_size() const
 {
     return columns() == 1 ? kRows : columns() * 2;
 }
+bool VodScreen::show_sidebar() const
+{
+    const auto kind = shared_.model.view.vod_kind;
+    return kind == static_cast<int>(VodKind::movies) ||
+           kind == static_cast<int>(VodKind::series);
+}
+void VodScreen::ensure_sidebar_visible()
+{
+    constexpr int kSidebarVisible = 11;
+    const int n = static_cast<int>(category_choices_.size());
+    sidebar_focus_ = std::clamp(sidebar_focus_, 0, std::max(0, n - 1));
+    if (sidebar_focus_ < sidebar_top_)
+        sidebar_top_ = sidebar_focus_;
+    if (sidebar_focus_ >= sidebar_top_ + kSidebarVisible)
+        sidebar_top_ = sidebar_focus_ - kSidebarVisible + 1;
+    sidebar_top_ = std::clamp(sidebar_top_, 0, std::max(0, n - kSidebarVisible));
+}
+void VodScreen::sync_sidebar()
+{
+    const auto &model = shared_.model;
+    const auto &vod = model.vod();
+    if (sidebar_revision_ == vod.revision() && sidebar_model_revision_ == model.revision())
+        return;
+    const std::string keep_name =
+        sidebar_focus_ >= 0 && sidebar_focus_ < static_cast<int>(category_choices_.size())
+            ? category_choices_[sidebar_focus_].name
+            : model.view.vod_category;
+    rebuild_category_choices();
+    sidebar_revision_ = vod.revision();
+    sidebar_model_revision_ = model.revision();
+    sidebar_focus_ = 0;
+    for (int i = 0; i < static_cast<int>(category_choices_.size()); ++i)
+    {
+        if (category_choices_[i].name == keep_name)
+        {
+            sidebar_focus_ = i;
+            break;
+        }
+    }
+    ensure_sidebar_visible();
+}
 bool VodScreen::has_letters() const
 {
     const auto kind = shared_.model.view.vod_kind;
@@ -339,10 +380,28 @@ void VodScreen::enter_kind(VodKind kind)
 void VodScreen::enter()
 {
     letters_focused_ = false;
+    sidebar_focused_ = false;
     const auto &view = shared_.model.view;
     if (view.vod_kind >= 0)
         shared_.model.vod().select(static_cast<VodKind>(view.vod_kind), view.vod_series);
     sync();
+    if (show_sidebar())
+    {
+        sync_sidebar();
+        // Land directly on the category sidebar (aligned with the active category)
+        for (int i = 0; i < static_cast<int>(category_choices_.size()); ++i)
+        {
+            if (category_choices_[i].name == view.vod_category)
+            {
+                sidebar_focus_ = i;
+                break;
+            }
+        }
+        ensure_sidebar_visible();
+        sidebar_focused_ = !category_choices_.empty();
+        if (sidebar_focused_)
+            toolbar_focused_ = false;
+    }
 }
 bool VodScreen::shows_a_title(const Row &row)
 {
@@ -376,7 +435,7 @@ void VodScreen::sync()
             const auto item = catalog[i];
             if (!model.vod_allowed(i))
                 continue;
-            if (!view.vod_category.empty() &&
+            if (view.vod_query.empty() && !view.vod_category.empty() &&
                 !category_belongs(item.group_title, view.vod_category))
                 continue;
             if (need_meta_filter)
@@ -623,6 +682,8 @@ void VodScreen::update()
         model_revision_ != shared_.model.revision() ||
         counts_revision_ != shared_.model.search_revision())
         sync();
+    if (show_sidebar())
+        sync_sidebar();
 }
 void VodScreen::refresh()
 {
@@ -670,6 +731,11 @@ bool VodScreen::back()
     if (letters_focused_)
     {
         letters_focused_ = false;
+        return true;
+    }
+    if (sidebar_focused_)
+    {
+        sidebar_focused_ = false;
         return true;
     }
     if (!view.vod_query.empty())
@@ -782,7 +848,13 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
         {
             if(input.nav==Direction::left)toolbar_focus_=std::max(0,toolbar_focus_-1);
             if(input.nav==Direction::right)toolbar_focus_=std::min(2,toolbar_focus_+1);
-            if(input.nav==Direction::down){toolbar_focused_=false;return;}
+            if(input.nav==Direction::down)
+            {
+                toolbar_focused_=false;
+                if(show_sidebar() && (toolbar_focus_==0 || rows_.empty()))
+                    sidebar_focused_=true;
+                return;
+            }
             if(input.is_pressed(Action::confirm))
             {
                 if(toolbar_focus_==0)model.ask_vod_query();
@@ -792,6 +864,11 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
                 }
                 else {filters_open_=true;filter_focus_=0;}
             }
+            return;
+        }
+        if(sidebar_focused_ && show_sidebar())
+        {
+            handle_sidebar(input, feedback);
             return;
         }
         if(input.nav==Direction::up && view.vod_focus<columns())
@@ -883,8 +960,28 @@ void VodScreen::handle(const InputFrame &input, ui::Feedback &feedback)
         view.vod_focus -= columns();
     if (input.nav == Direction::down)
         view.vod_focus += columns();
-    if (input.nav == Direction::left && view.vod_focus % columns() > 0)
-        --view.vod_focus;
+    if (input.nav == Direction::left)
+    {
+        if (view.vod_focus % columns() > 0)
+            --view.vod_focus;
+        else if (show_sidebar())
+        {
+            sidebar_focused_ = true;
+            sync_sidebar();
+            // Align focus with the currently active category when entering sidebar
+            for (int i = 0; i < static_cast<int>(category_choices_.size()); ++i)
+            {
+                if (category_choices_[i].name == view.vod_category)
+                {
+                    sidebar_focus_ = i;
+                    break;
+                }
+            }
+            ensure_sidebar_visible();
+            feedback.play(audio::Cue::focus);
+            return;
+        }
+    }
     if (input.nav == Direction::right && view.vod_focus % columns() + 1 < columns())
         ++view.vod_focus;
     // L2 and R2 turn a page; held, they keep turning: after 0.4 s every
@@ -1064,7 +1161,7 @@ void VodScreen::draw(ui::Canvas &canvas) const
         const float bar_h = compact_catalog ? 60.0f : 63.0f;
         const Rect boxes[]={{96,bar_y,762,bar_h},{880,bar_y,524,bar_h},{1426,bar_y,398,bar_h}};
         const std::string labels[]={view.vod_query.empty()?tr("Rechercher un titre…"):view.vod_query,
-            view.vod_category.empty()?tr("Toutes les catégories"):view.vod_category,
+            (view.vod_query.empty() && !view.vod_category.empty())?view.vod_category:tr("Toutes les catégories"),
             std::string(tr(kSorts[std::clamp(view.vod_sort,0,kSortCount-1)]))};
         for(int i=0;i<3;++i)
         {
@@ -1173,17 +1270,30 @@ void VodScreen::draw(ui::Canvas &canvas) const
     }
     else if (columns() > 1)
     {
+        const bool sidebar = show_sidebar();
+        if (sidebar)
+            draw_sidebar(canvas);
         const float clip_top = compact_catalog ? 274.0f : 366.0f;
-        const float grid_top = compact_catalog ? 290.0f : 385.0f;
-        draw.push_clip({kMargin, clip_top, 1728, 981.0f - clip_top});
+        const float grid_top = sidebar ? 284.0f : (compact_catalog ? 290.0f : 385.0f);
+        const float grid_x = sidebar ? 468.0f : kMargin;
+        const float clip_x = sidebar ? 458.0f : kMargin;
+        const float clip_w = sidebar ? 1378.0f : 1728.0f;
+        const float col_pitch = sidebar ? 229.0f : 292.0f;
+        const float row_pitch = sidebar ? 344.0f : 448.0f;
+        const float poster_w = sidebar ? 210.0f : 268.0f;
+        const float poster_h = sidebar ? 276.0f : 350.0f;
+        const float title_dy = sidebar ? 299.0f : 383.0f;
+        const float title_size = sidebar ? 18.0f : 22.0f;
+        const float title_lh = sidebar ? 22.0f : 27.0f;
+        draw.push_clip({clip_x, clip_top, clip_w, 981.0f - clip_top});
         const int first=std::max(0,view.vod_focus/columns())*columns();
         for(int i=first;i<int(rows_.size())&&i<first+page_size();++i)
         {
             const auto &row=rows_[i];const int slot=i-first;
-            const float x=kMargin+(slot%columns())*292.f,y=grid_top+(slot/columns())*448.f;
-            poster(row,{x,y,268,350},i==view.vod_focus&&!toolbar_focused_);
+            const float x=grid_x+(slot%columns())*col_pitch,y=grid_top+(slot/columns())*row_pitch;
+            poster(row,{x,y,poster_w,poster_h},i==view.vod_focus&&!toolbar_focused_&&!sidebar_focused_);
             const auto &font=face_for(fonts,fonts.semibold,row.text);
-            ui::paragraph(draw,font,readable(font,row.text),x,y+383,22,268,27,white,2);
+            ui::paragraph(draw,font,readable(font,row.text),x,y+title_dy,title_size,poster_w,title_lh,white,2);
         }
         draw.pop_clip();
     }
@@ -1208,10 +1318,10 @@ void VodScreen::draw(ui::Canvas &canvas) const
                  !source ? tr("Ajoutez une source pour retrouver votre catalogue.")
                  : (model.vod().busy() || model.vod().requested()) ? tr("Loading…")
                                                                    : tr("No matching titles"),
-                 kMargin, compact_catalog ? 320.0f : 370.0f, 30, muted);
+                 show_sidebar() ? 468.0f : kMargin, compact_catalog ? 320.0f : 370.0f, 30, muted);
     const auto status = model.vod().status();
-    if(rows_.empty())ui::text(draw, fonts.regular, fonts.regular.font->fit(status, 19, 1050), kMargin, 951, 19,
-             muted);
+    if(rows_.empty())ui::text(draw, fonts.regular, fonts.regular.font->fit(status, 19, 1050),
+             show_sidebar() ? 468.0f : kMargin, 951, 19, muted);
 
     if (details_open_)
         draw_details(canvas);
@@ -1245,6 +1355,18 @@ void VodScreen::draw_letters(ui::Canvas &canvas) const
 }
 int VodScreen::hints(ui::Hint *out, int capacity) const
 {
+    if (sidebar_focused_ && show_sidebar())
+    {
+        const ui::Hint hints[] = {{ui::Button::cross, tr("Choisir")},
+                                  {ui::Button::dpad, tr("Catégories")},
+                                  {ui::Button::touchpad, tr("Épingler")},
+                                  {ui::Button::square, tr("Masquer")},
+                                  {ui::Button::triangle, tr("Search")},
+                                  {ui::Button::circle, tr("Retour")}};
+        const int count = std::min(capacity, static_cast<int>(std::size(hints)));
+        std::copy_n(hints, count, out);
+        return count;
+    }
     if (letters_focused_)
     {
         const ui::Hint hints[] = {{ui::Button::dpad, tr("Choose letter")},
@@ -1514,6 +1636,192 @@ void VodScreen::draw_details(ui::Canvas &canvas) const
              fonts.regular.font->fit(model.vod().status(), 20, 1570), 140, 905, 20,
              shared_.theme.text_muted);
 }
+void VodScreen::handle_sidebar(const InputFrame &input, ui::Feedback &feedback)
+{
+    constexpr int kSidebarVisible = 11;
+    auto &model = shared_.model;
+    auto &view = model.view;
+    sync_sidebar();
+    const int n = static_cast<int>(category_choices_.size());
+    if (input.nav == Direction::right)
+    {
+        if (sidebar_focus_ >= 0 && sidebar_focus_ < n)
+        {
+            const auto &chosen = category_choices_[sidebar_focus_];
+            if (view.vod_category != chosen.name)
+            {
+                if (!chosen.name.empty() && chosen.hidden)
+                    model.hide_category(chosen.name, false);
+                view.vod_category = chosen.name;
+                view.vod_all = true;
+                view.vod_focus = 0;
+                top_ = 0;
+                sync();
+            }
+        }
+        if (!rows_.empty())
+            sidebar_focused_ = false;
+        feedback.play(audio::Cue::focus);
+        return;
+    }
+    if (input.is_pressed(Action::north))
+    {
+        model.ask_vod_query();
+        return;
+    }
+    if (input.is_pressed(Action::r3))
+    {
+        open_categories();
+        return;
+    }
+    if (input.is_pressed(Action::touch) && sidebar_focus_ > 0 && sidebar_focus_ < n)
+    {
+        const auto name = category_choices_[sidebar_focus_].name;
+        const bool next = !model.category_pinned(name);
+        if (model.pin_category(name, next))
+        {
+            sidebar_revision_ = ~0u;
+            sync_sidebar();
+            for (int i = 0; i < static_cast<int>(category_choices_.size()); ++i)
+            {
+                if (category_choices_[i].name == name)
+                {
+                    sidebar_focus_ = i;
+                    break;
+                }
+            }
+            ensure_sidebar_visible();
+            feedback.play(audio::Cue::select);
+        }
+        else
+            feedback.play(audio::Cue::error);
+        return;
+    }
+    if (input.is_pressed(Action::west) && sidebar_focus_ > 0 && sidebar_focus_ < n)
+    {
+        const auto name = category_choices_[sidebar_focus_].name;
+        const bool next = !model.category_hidden(name);
+        if (model.hide_category(name, next))
+        {
+            if (next && view.vod_category == name)
+                view.vod_category.clear();
+            sidebar_revision_ = ~0u;
+            sync_sidebar();
+            sync();
+            feedback.play(audio::Cue::select);
+        }
+        else
+            feedback.play(audio::Cue::error);
+        return;
+    }
+    const int old = sidebar_focus_;
+    if (input.nav == Direction::up)
+        --sidebar_focus_;
+    if (input.nav == Direction::down)
+        ++sidebar_focus_;
+    if (input.is_pressed(Action::jump_prev))
+        sidebar_focus_ -= kSidebarVisible;
+    if (input.is_pressed(Action::jump_next))
+        sidebar_focus_ += kSidebarVisible;
+    if (old == 0 && input.nav == Direction::up)
+    {
+        sidebar_focused_ = false;
+        toolbar_focused_ = true;
+        toolbar_focus_ = 0;
+        feedback.play(audio::Cue::focus);
+        return;
+    }
+    ensure_sidebar_visible();
+    if (old != sidebar_focus_)
+        feedback.play(audio::Cue::focus);
+    if (input.is_pressed(Action::confirm) && sidebar_focus_ >= 0 && sidebar_focus_ < n)
+    {
+        const auto &chosen = category_choices_[sidebar_focus_];
+        if (!chosen.name.empty() && chosen.hidden)
+            model.hide_category(chosen.name, false);
+        view.vod_category = chosen.name;
+        view.vod_all = true;
+        view.vod_focus = 0;
+        top_ = 0;
+        sync();
+        feedback.play(audio::Cue::select);
+    }
+}
+void VodScreen::draw_sidebar(ui::Canvas &canvas) const
+{
+    constexpr int kSidebarVisible = 11;
+    auto &draw = canvas.list;
+    const auto &fonts = canvas.fonts;
+    const auto &theme = shared_.theme;
+    const auto &view = shared_.model.view;
+
+    const Rect cat_panel{kMargin, 274.0f, 348.0f, 700.0f};
+    draw.bordered_rect(cat_panel, 18.0f, Color::rgb(0x0b121c, 0.88f),
+                       sidebar_focused_ ? 2.0f : 1.0f,
+                       sidebar_focused_ ? tone::accent : theme.outline.with_alpha(0.6f));
+    ui::text(draw, fonts.semibold, tr("Catégories"), cat_panel.x + 18.0f, cat_panel.y + 33.0f,
+             18.0f, sidebar_focused_ ? tone::accent : theme.text_muted);
+
+    const int n = static_cast<int>(category_choices_.size());
+    const int first = std::clamp(sidebar_top_, 0, std::max(0, n - kSidebarVisible));
+    const float list_top = cat_panel.y + 50.0f;
+    const float row_h = 50.0f;
+    const float row_pitch = 58.0f;
+
+    draw.push_clip({cat_panel.x + 6.0f, list_top - 4.0f, cat_panel.w - 12.0f,
+                    cat_panel.h - 56.0f});
+    for (int i = first; i < n && i < first + kSidebarVisible; ++i)
+    {
+        const auto &c = category_choices_[i];
+        const int slot = i - first;
+        const Rect row{cat_panel.x + 10.0f, list_top + slot * row_pitch, cat_panel.w - 24.0f,
+                       row_h};
+        const bool selected = (c.name == view.vod_category);
+        const bool focused = sidebar_focused_ && (i == sidebar_focus_);
+        if (focused)
+            draw.bordered_rect(row, 11.0f, tone::accent.with_alpha(0.22f), 2.0f, tone::accent);
+        else if (selected)
+            draw.bordered_rect(row, 11.0f, tone::accent.with_alpha(0.12f), 1.0f,
+                               tone::accent.with_alpha(0.50f));
+        else if (c.pinned)
+            draw.rounded_rect(row, 11.0f, kWhite.with_alpha(0.04f));
+
+        const std::string count_str = group_digits(c.count);
+        const float count_w = std::max(38.0f, fonts.semibold.measure(count_str, 14.0f) + 16.0f);
+        const Rect badge{row.x + row.w - count_w - 8.0f, row.y + 12.0f, count_w, 26.0f};
+        draw.rounded_rect(badge, 13.0f,
+                          selected || focused ? tone::accent.with_alpha(0.22f)
+                                              : tone::night.with_alpha(0.65f));
+        ui::text(draw, fonts.semibold, count_str, badge.cx(), badge.y + 18.0f, 14.0f,
+                 selected || focused ? tone::accent : theme.text_muted, gfx::Align::center);
+
+        std::string label =
+            c.name.empty() ? std::string(tr("Toutes")) : (c.pinned ? "★  " + c.name : c.name);
+        const auto &face =
+            face_for(fonts, selected || focused || c.pinned ? fonts.semibold : fonts.regular, label);
+        const float max_w = row.w - count_w - 30.0f;
+        ui::text(draw, face, face.font->fit(readable(face, label), 17.0f, max_w), row.x + 12.0f,
+                 row.y + 31.0f, 17.0f,
+                 focused ? kWhite : (selected || c.pinned ? tone::accent : theme.text));
+    }
+    draw.pop_clip();
+
+    // Subtle scroll thumb when there are more categories than visible slots
+    if (n > kSidebarVisible)
+    {
+        const float track_y = list_top;
+        const float track_h = kSidebarVisible * row_pitch - 8.0f;
+        const float thumb_h =
+            std::max(36.0f, track_h * static_cast<float>(kSidebarVisible) / static_cast<float>(n));
+        const float progress =
+            static_cast<float>(first) / static_cast<float>(std::max(1, n - kSidebarVisible));
+        const float thumb_y = track_y + progress * (track_h - thumb_h);
+        draw.rounded_rect({cat_panel.x + cat_panel.w - 8.0f, track_y, 3.0f, track_h}, 1.5f,
+                          kWhite.with_alpha(0.08f));
+        draw.rounded_rect({cat_panel.x + cat_panel.w - 8.0f, thumb_y, 3.0f, thumb_h}, 1.5f,
+                          sidebar_focused_ ? tone::accent : kWhite.with_alpha(0.28f));
+    }
+}
 void VodScreen::rebuild_category_choices()
 {
     const auto &model = shared_.model;
@@ -1730,6 +2038,8 @@ void VodScreen::handle_categories(const InputFrame &input, ui::Feedback &feedbac
         top_ = 0;
         categories_open_ = false;
         toolbar_focused_ = false;
+        sidebar_focus_ = category_focus_;
+        ensure_sidebar_visible();
         sync();
         feedback.play(audio::Cue::select);
     }
