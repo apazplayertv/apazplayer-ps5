@@ -956,7 +956,10 @@ PlaybackOutcome play_candidates(const ptv::PlayRequest &request, unsigned stop_a
                                 const ptv::PlaybackResume *resume = nullptr)
 {
     PlaybackOutcome outcome{};
-    tv::set_live_state(request.live ? "playing_live" : "playing_vod", nullptr);
+    const char *live_state =
+        request.live ? "playing_live"
+                     : (!request.series_id.empty() ? "playing_series" : "playing_vod");
+    tv::set_live_state(live_state, nullptr);
     for (std::size_t candidate = 0; candidate < request.urls.size(); ++candidate)
     {
         ++outcome.attempts;

@@ -37,8 +37,8 @@ constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.65";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.65 PS5";
+constexpr const char *kAppVersion = "1.0.66";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.66 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -114,6 +114,12 @@ bool g_library_sync_ready = false;
 bool g_started = false;
 bool g_worker_busy = false;
 bool g_heartbeat_started = false;
+bool g_force_heartbeat = false;
+std::int64_t g_last_heartbeat_at = 0;
+std::int64_t g_last_library_sync_at = 0;
+constexpr std::int64_t kHeartbeatMinIntervalSec = 10;
+constexpr std::int64_t kHeartbeatPeriodicSec = 60;
+constexpr std::int64_t kLibrarySyncIntervalSec = 20;
 std::string g_next_reason = "startup";
 std::string g_device_token;
 std::string g_live_state = "browsing";
@@ -1533,7 +1539,6 @@ void *heartbeat_worker(void *)
 {
     // Wait briefly so the initial startup handshake obtains a device_token.
     sleep(8);
-    unsigned int tick = 0;
     for (;;)
     {
         std::string token;
@@ -1541,6 +1546,11 @@ void *heartbeat_worker(void *)
         std::string source_type;
         std::string playlist_id;
         std::string playlist_name;
+        bool want_hb = false;
+        bool want_sync = false;
+        const std::int64_t now_sec = static_cast<std::int64_t>(std::time(nullptr));
+        const std::string active_profile = read_active_profile_id();
+        static std::string last_synced_profile;
         {
             const std::lock_guard<std::mutex> guard(g_lock);
             token = g_device_token;
@@ -1557,18 +1567,46 @@ void *heartbeat_worker(void *)
         }
         if (!token.empty())
         {
-            std::string body = std::string("{\"state\":\"") + state +
-                               "\",\"platform\":\"ps5\",\"app_version\":\"" + kAppVersion + "\"";
-            if (!source_type.empty())
-                body += ",\"source_type\":\"" + source_type + "\"";
-            if (!playlist_id.empty())
-                body += ",\"playlist_id\":\"" + json_escape_small(playlist_id) + "\"";
-            if (!playlist_name.empty())
-                body += ",\"playlist_name\":\"" + json_escape_small(playlist_name) + "\"";
-            body += "}";
-
-            if (tick % 3 == 0)
             {
+                const std::lock_guard<std::mutex> guard(g_lock);
+                const bool hb_elapsed =
+                    (g_last_heartbeat_at == 0) ||
+                    (now_sec < g_last_heartbeat_at) ||
+                    (now_sec - g_last_heartbeat_at >= kHeartbeatPeriodicSec);
+                const bool hb_cooldown_ok =
+                    (g_last_heartbeat_at == 0) ||
+                    (now_sec < g_last_heartbeat_at) ||
+                    (now_sec - g_last_heartbeat_at >= kHeartbeatMinIntervalSec);
+                if ((g_force_heartbeat || hb_elapsed) && hb_cooldown_ok)
+                {
+                    want_hb = true;
+                    g_force_heartbeat = false;
+                    g_last_heartbeat_at = now_sec;
+                }
+                const bool sync_elapsed =
+                    (g_last_library_sync_at == 0) ||
+                    (now_sec < g_last_library_sync_at) ||
+                    (now_sec - g_last_library_sync_at >= kLibrarySyncIntervalSec);
+                if (g_force_library_sync || active_profile != last_synced_profile || sync_elapsed)
+                {
+                    want_sync = true;
+                    g_force_library_sync = false;
+                    g_last_library_sync_at = now_sec;
+                    last_synced_profile = active_profile;
+                }
+            }
+            if (want_hb)
+            {
+                std::string body = std::string("{\"state\":\"") + state +
+                                   "\",\"platform\":\"ps5\",\"app_version\":\"" + kAppVersion + "\"";
+                if (!source_type.empty())
+                    body += ",\"source_type\":\"" + source_type + "\"";
+                if (!playlist_id.empty())
+                    body += ",\"playlist_id\":\"" + json_escape_small(playlist_id) + "\"";
+                if (!playlist_name.empty())
+                    body += ",\"playlist_name\":\"" + json_escape_small(playlist_name) + "\"";
+                body += "}";
+
                 CURL *easy = curl_easy_init();
                 if (easy)
                 {
@@ -1600,22 +1638,24 @@ void *heartbeat_worker(void *)
                 }
             }
             // Sync library immediately on first tick (after 8s), on profile switch, and every 20s thereafter.
-            sync_library_with_panel(token);
+            if (want_sync)
+                sync_library_with_panel(token);
         }
-        const std::string synced_profile = read_active_profile_id();
         for (int s = 0; s < 20; ++s)
         {
             sleep(1);
             bool wake = false;
+            const std::int64_t poll_sec = static_cast<std::int64_t>(std::time(nullptr));
             {
                 const std::lock_guard<std::mutex> guard(g_lock);
-                if (g_force_library_sync)
-                {
-                    g_force_library_sync = false;
+                const bool hb_cooldown_ok =
+                    (g_last_heartbeat_at == 0) ||
+                    (poll_sec < g_last_heartbeat_at) ||
+                    (poll_sec - g_last_heartbeat_at >= kHeartbeatMinIntervalSec);
+                if (g_force_library_sync || (g_force_heartbeat && hb_cooldown_ok))
                     wake = true;
-                }
             }
-            if (wake || read_active_profile_id() != synced_profile)
+            if (wake || read_active_profile_id() != active_profile)
                 break;
         }
     }
@@ -1672,17 +1712,20 @@ void start_license_check()
 void set_live_state(const char *state, const char *source_type)
 {
     const std::lock_guard<std::mutex> guard(g_lock);
-    if (state && state[0] != '\0')
-        g_live_state = state;
-    else
-        g_live_state = "browsing";
+    const std::string next_state = (state && state[0] != '\0') ? state : "browsing";
+    bool changed = (next_state != g_live_state);
+    g_live_state = next_state;
     if (source_type &&
         (std::strcmp(source_type, "xtream") == 0 ||
          std::strcmp(source_type, "m3u") == 0 ||
          std::strcmp(source_type, "portal") == 0))
     {
+        if (g_active_source_type != source_type)
+            changed = true;
         g_active_source_type = source_type;
     }
+    if (changed)
+        g_force_heartbeat = true;
 }
 
 void set_active_playlist(const char *playlist_id, const char *playlist_name,
