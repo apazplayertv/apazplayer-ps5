@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.62`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.63`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.62` (`contentVersion: 01.000.062`) |
+| Version actuelle | `1.0.63` (`contentVersion: 01.000.063`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.63`** | Correction de la synchronisation cloud des épisodes de séries sur le profil **Principal** (regroupement par série parente, suppression des doublons `S01E01`/`S01E02` et récupération automatique de l'affiche). |
 | **`1.0.62`** | Thème par défaut **Chill Lo-Fi** et **Profils famille** (`R3` dans *Paramètres* : Principal, Famille, Invité, Enfants avec masquage automatique `+18`), 100 % traduits dans les 13 langues. |
 | **`1.0.61`** | **Filtre automatique des catégories par langue** (`R3` dans *Catégories* → masque en 1 clic les catégories étrangères, réversible) et **regroupement intelligent des doublons de qualité** sur les films (badge `×N` sur la jaquette, meilleure version par défaut, sélecteur `L2 / R2` dans la fiche détaillée). |
 | **`1.0.60`** | **Traduction intégrale (100 % des 168 chaînes manquantes)** dans les 12 langues sur *Sources*, *Reprendre la lecture*, *Paramètres*, *Trakt*, *Partage*, *VOD* et *OSD* ; correction du glyphe `×` et de l'espacement du bouton *Retirer* ; détection étendue des pistes **Audiodescription** par titre/métadonnées (`AD`, `Audiodeskription`, `Commentary`, `Erzähler`). |

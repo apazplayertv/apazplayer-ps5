@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <set>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -36,8 +37,8 @@ constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.62";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.62 PS5";
+constexpr const char *kAppVersion = "1.0.63";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.63 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -1216,7 +1217,13 @@ std::string build_ps5_library_snapshot()
     }
 
     const char *sql =
-        "SELECT s.kind, s.url, s.username, s.password, r.updated, r.name, r.url, p.position, p.duration, r.logo "
+        "SELECT s.kind, s.url, s.username, s.password, r.updated, r.name, r.url, p.position, p.duration, "
+        "CASE WHEN r.logo <> '' THEN r.logo "
+        "WHEN r.series <> '' THEN COALESCE("
+        "(SELECT r2.logo FROM resume_items r2 WHERE r2.series = r.series AND r2.logo <> '' ORDER BY r2.updated DESC LIMIT 1), "
+        "(SELECT f.logo FROM apaz_media_favorites f WHERE f.id = r.series AND f.logo <> '' LIMIT 1), '') "
+        "ELSE '' END AS eff_logo, "
+        "r.series "
         "FROM resume_items r "
         "JOIN sources s ON s.id = r.source "
         "JOIN playback_progress p ON p.channel = r.channel "
@@ -1227,6 +1234,7 @@ std::string build_ps5_library_snapshot()
     std::string hist = "[";
     std::string pos = "{";
     std::string my_list = "[";
+    std::set<std::string> seen_item_ids;
     bool first_h = true;
     bool first_p = true;
     bool first_m = true;
@@ -1247,12 +1255,22 @@ std::string build_ps5_library_snapshot()
             const double pos_sec = static_cast<double>(sqlite3_column_int64(stmt, 7)) / 1000000.0;
             const double dur_sec = static_cast<double>(sqlite3_column_int64(stmt, 8)) / 1000000.0;
             const std::string logo = col_str(stmt, 9);
+            const std::string series_col = col_str(stmt, 10);
             const std::int64_t updated_ms = updated_raw > 1000000000000LL ? updated_raw : updated_raw * 1000LL;
 
             std::string media_kind;
             std::string provider_id;
             if (!extract_xtream_provider_id(stream_url, media_kind, provider_id))
                 continue;
+            // For series episodes, prefer parent series ID so all episodes share one Resume card & poster.
+            if (media_kind == "series" && !series_col.empty())
+            {
+                std::string parent_pid;
+                if (extract_vod_fav_provider_id(series_col, parent_pid) && !parent_pid.empty())
+                    provider_id = parent_pid;
+                else if (std::all_of(series_col.begin(), series_col.end(), [](unsigned char c) { return c >= '0' && c <= '9'; }))
+                    provider_id = series_col;
+            }
             const std::string canon_src = canonical_source_id_ps5(skind, surl, suser, spass);
             if (canon_src.size() != 32)
                 continue;
@@ -1262,7 +1280,7 @@ std::string build_ps5_library_snapshot()
             id_in.push_back('\0');
             id_in += provider_id;
             const std::string item_id = sha256_hex(id_in).substr(0, 24);
-            if (item_id.size() != 24)
+            if (item_id.size() != 24 || !seen_item_ids.insert(item_id).second)
                 continue;
 
             char num_buf[128];
