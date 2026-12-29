@@ -209,7 +209,7 @@ void ImageCache::update(const std::vector<std::string> &urls)
         auto &entry = entries_[fetching_];
         if (!pending_.rgba.empty())
             entry.texture = {upload_(pending_), pending_.width, pending_.height};
-        entry.retry = now + 60;
+        entry.retry = stop_.load() ? 0 : (now + 60);
         pending_ = {};
     }
     ++tick_;

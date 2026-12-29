@@ -363,10 +363,11 @@ std::vector<std::string> HomeScreen::image_urls() const
     }
     else
     {
-        if(!featured_.empty()){add(featured_[hero_]);add(featured_[(hero_+1)%featured_.size()]);}
+        // Prioritize Continue Watching (first shelf) before hero & lower shelves
         const int first=std::max(0,row_-1);
         for(int i=first;i<int(shelves_.size())&&i<first+3;++i)
             for(int at=top_[i];at<int(shelves_[i].items.size())&&at<top_[i]+visible;++at)add(shelves_[i].items[at]);
+        if(!featured_.empty()){add(featured_[hero_]);add(featured_[(hero_+1)%featured_.size()]);}
     }
     if(details_open_)add(detail_item_);
     return urls;

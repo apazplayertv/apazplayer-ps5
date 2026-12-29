@@ -32,6 +32,13 @@ std::array<std::vector<Model::HomeItem>, 3> Model::home_items() const
                         std::string(item.tvg_logo)};
     };
     std::unordered_set<std::string> seen_series;
+    const bool is_principal = (active_profile_id_.empty() || active_profile_id_ == "principal");
+    if (!is_principal)
+    {
+        for (const auto &item : profile_resumes_)
+            rows[0].push_back(item);
+    }
+    if (is_principal)
     for (const auto &item : library_.unfinished_vod(selected_source_id_, source_id(active_source_)))
         if (home_vod_allowed(item))
         {

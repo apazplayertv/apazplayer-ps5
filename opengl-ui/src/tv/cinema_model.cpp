@@ -113,6 +113,129 @@ std::array<std::vector<Model::HomeItem>, 3> Model::cinema_items() const
             push_live(at);
     return rows;
 }
+namespace
+{
+std::string recent_upper_ascii(std::string_view s)
+{
+    std::string out;
+    out.reserve(s.size());
+    for (unsigned char c : s)
+        out.push_back(static_cast<char>(c >= 'a' && c <= 'z' ? c - ('a' - 'A') : c));
+    return out;
+}
+
+bool recent_is_prefix_token(std::string_view head_up)
+{
+    if (head_up.empty() || head_up.size() > 24)
+        return false;
+    static constexpr std::string_view kKnown[] = {
+        "FR", "VF", "VFF", "VFQ", "VO", "VOST", "VOSTFR", "MULTI", "DUAL", "SUB", "SUBS",
+        "EN", "ENG", "US", "UK", "ES", "ESP", "IT", "ITA", "DE", "GER", "PT", "BR", "AR",
+        "TR", "TUR", "NL", "RU", "PL", "RO", "IN", "HI", "JP", "KR", "CN",
+        "4K", "UHD", "FHD", "HD", "SD", "HQ", "CAM", "HDR", "DV", "HEVC", "H265", "H264",
+        "NF", "NETFLIX", "D+", "DISNEY", "AMZ", "PRIME", "ATVP", "APPLE", "MAX", "HBO",
+        "CANAL", "C+", "TOP", "NEW", "BLURAY", "BDRIP", "WEBRIP", "WEB", "IMAX", "DOLBY",
+    };
+    for (const auto tok : kKnown)
+        if (head_up == tok)
+            return true;
+    // Handle combined tags like "4K-NF", "4K-D+", "4K-FR-HDR", "4K-TOP"
+    std::size_t pos = 0;
+    bool any = false;
+    while (pos < head_up.size())
+    {
+        std::size_t next = head_up.find_first_of("-_ /|", pos);
+        if (next == std::string_view::npos)
+            next = head_up.size();
+        const auto part = head_up.substr(pos, next - pos);
+        if (!part.empty())
+        {
+            bool matched = false;
+            for (const auto tok : kKnown)
+                if (part == tok)
+                {
+                    matched = true;
+                    break;
+                }
+            if (!matched)
+                return false;
+            any = true;
+        }
+        pos = next + 1;
+    }
+    return any;
+}
+
+std::string recent_movie_dedup_key(std::string_view raw)
+{
+    std::string_view s = raw;
+    for (int step = 0; step < 2; ++step)
+    {
+        while (!s.empty() && s.front() == ' ')
+            s.remove_prefix(1);
+        std::size_t sep = std::string_view::npos;
+        std::size_t sep_len = 0;
+        const std::size_t p1 = s.find(" - ");
+        const std::size_t p2 = s.find(" | ");
+        const std::size_t p3 = s.find(" : ");
+        if (p1 != std::string_view::npos && p1 <= 24) { sep = p1; sep_len = 3; }
+        if (p2 != std::string_view::npos && p2 <= 24 && (sep == std::string_view::npos || p2 < sep)) { sep = p2; sep_len = 3; }
+        if (p3 != std::string_view::npos && p3 <= 24 && (sep == std::string_view::npos || p3 < sep)) { sep = p3; sep_len = 3; }
+        if (sep == std::string_view::npos)
+            break;
+        if (!recent_is_prefix_token(recent_upper_ascii(s.substr(0, sep))))
+            break;
+        s.remove_prefix(sep + sep_len);
+    }
+    while (!s.empty() && s.back() == ' ')
+        s.remove_suffix(1);
+    while (!s.empty() && s.back() == ']')
+    {
+        const auto open = s.rfind('[');
+        if (open == std::string_view::npos || open == 0)
+            break;
+        if (!recent_is_prefix_token(recent_upper_ascii(s.substr(open + 1, s.size() - open - 2))))
+            break;
+        s = s.substr(0, open);
+        while (!s.empty() && s.back() == ' ')
+            s.remove_suffix(1);
+    }
+    std::string key;
+    key.reserve(s.size());
+    bool last_space = true;
+    for (unsigned char c : s)
+    {
+        if (std::isalnum(c))
+        {
+            key.push_back(static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c));
+            last_space = false;
+        }
+        else if (!last_space)
+        {
+            key.push_back(' ');
+            last_space = true;
+        }
+    }
+    while (!key.empty() && key.back() == ' ')
+        key.pop_back();
+    return key;
+}
+
+int recent_movie_quality_rank(std::string_view name, std::string_view group)
+{
+    const std::string up = recent_upper_ascii(name) + " " + recent_upper_ascii(group);
+    if (up.find("4K") != std::string::npos || up.find("UHD") != std::string::npos || up.find("2160") != std::string::npos)
+        return 4;
+    if (up.find("FHD") != std::string::npos || up.find("1080") != std::string::npos)
+        return 3;
+    if (up.find("HD") != std::string::npos || up.find("720") != std::string::npos)
+        return 2;
+    if (up.find("SD") != std::string::npos)
+        return 1;
+    return 0;
+}
+} // namespace
+
 std::vector<Model::HomeItem> Model::cinema_recent_movies() const
 {
     std::vector<HomeItem> out;
@@ -133,14 +256,48 @@ std::vector<Model::HomeItem> Model::cinema_recent_movies() const
             continue;
         added_items.emplace_back(ts, at);
     }
-    const auto take = std::min<std::size_t>(12, added_items.size());
-    std::partial_sort(added_items.begin(), added_items.begin() + take, added_items.end(),
+    const auto scan = std::min<std::size_t>(160, added_items.size());
+    std::partial_sort(added_items.begin(), added_items.begin() + scan, added_items.end(),
                       [](const auto &a, const auto &b)
                       { return a.first == b.first ? a.second < b.second : a.first > b.first; });
-    out.reserve(take);
-    for (std::size_t i = 0; i < take; ++i)
+    std::unordered_map<std::string, std::size_t> key_to_idx;
+    std::vector<int> ranks;
+    out.reserve(12);
+    ranks.reserve(12);
+    for (std::size_t i = 0; i < scan; ++i)
     {
         const auto item = catalog[added_items[i].second];
+        const std::string key = recent_movie_dedup_key(item.name);
+        const int rank = recent_movie_quality_rank(item.name, item.group_title);
+        if (!key.empty())
+        {
+            if (const auto found = key_to_idx.find(key); found != key_to_idx.end())
+            {
+                const std::size_t pos = found->second;
+                const bool new_has_logo = !item.tvg_logo.empty();
+                const bool old_has_logo = !out[pos].logo.empty();
+                if ((rank > ranks[pos]) || (rank == ranks[pos] && new_has_logo && !old_has_logo))
+                {
+                    HomeItem card{std::string(item.id), std::string(item.name), std::string(item.group_title),
+                                  std::string(item.tvg_logo)};
+                    card.on_demand = true;
+                    card.cinema_kind = 0;
+                    card.source = source;
+                    const auto &meta = search_movies_.details(item.id);
+                    card.plot = meta.plot;
+                    card.year = meta.year;
+                    card.rating = meta.rating;
+                    card.genre = meta.genre;
+                    if (!meta.poster.empty())
+                        card.logo = meta.poster;
+                    out[pos] = std::move(card);
+                    ranks[pos] = rank;
+                }
+                continue;
+            }
+        }
+        if (out.size() >= 12)
+            continue;
         HomeItem card{std::string(item.id), std::string(item.name), std::string(item.group_title),
                       std::string(item.tvg_logo)};
         card.on_demand = true;
@@ -153,7 +310,10 @@ std::vector<Model::HomeItem> Model::cinema_recent_movies() const
         card.genre = meta.genre;
         if (!meta.poster.empty())
             card.logo = meta.poster;
+        if (!key.empty())
+            key_to_idx.emplace(key, out.size());
         out.push_back(std::move(card));
+        ranks.push_back(rank);
     }
     return out;
 }
@@ -408,7 +568,11 @@ std::string sync_trim(std::string_view s)
 std::string sync_extract_vod_provider_id(std::string_view id)
 {
     if (!id.starts_with("vod:"))
+    {
+        if (!id.empty() && std::all_of(id.begin(), id.end(), [](unsigned char c) { return c >= '0' && c <= '9'; }))
+            return std::string(id);
         return {};
+    }
     const auto p1 = id.find(':', 4);
     if (p1 == std::string_view::npos)
         return {};
@@ -536,6 +700,9 @@ int Model::apply_cloud_library_sync(const std::string &json)
                                                          user_.recent_channel_ids.end());
 
     // Track changes
+    const bool is_principal = (active_profile_id_.empty() || active_profile_id_ == "principal");
+    std::vector<HomeItem> next_resumes;
+    std::unordered_map<std::string, std::int64_t> next_resume_ts;
     int applied = 0;
     bool user_changed = false;
     bool synced_ok = false;
@@ -546,6 +713,23 @@ int Model::apply_cloud_library_sync(const std::string &json)
         const bool is_movie = (kind == "movies");
         const auto &map = is_movie ? movie_map : show_map;
         const auto it = map.find(item_id);
+        if (!is_principal)
+        {
+            const std::string target_id = (it != map.end())
+                                              ? std::string((is_movie ? search_movies_ : search_shows_).catalog()[it->second].id)
+                                              : std::string();
+            const auto before = next_resumes.size();
+            std::erase_if(next_resumes, [&](const HomeItem &r) {
+                return (!target_id.empty() && r.id == target_id) ||
+                       (!entry_name.empty() && r.title == entry_name);
+            });
+            if (next_resumes.size() != before)
+            {
+                ++applied;
+                return true;
+            }
+            return false;
+        }
         if (it != map.end())
         {
             const auto &lib = is_movie ? search_movies_ : search_shows_;
@@ -591,6 +775,35 @@ int Model::apply_cloud_library_sync(const std::string &json)
         const auto dur_us = static_cast<std::uint64_t>(std::max(0.0, dur_sec) * 1000000.0);
         const auto now_s = static_cast<std::int64_t>(updated_ms > 1000000000000LL ? updated_ms / 1000LL : updated_ms);
         const auto ts = now_s > 0 ? now_s : static_cast<std::int64_t>(platform::unix_time());
+        if (!is_principal)
+        {
+            const std::string rid(row.id);
+            const std::string rname = (!is_movie && !entry_name.empty()) ? entry_name : std::string(row.name);
+            for (auto &existing : next_resumes)
+            {
+                if (existing.id == rid)
+                {
+                    if (ts > next_resume_ts[rid])
+                        next_resume_ts[rid] = ts;
+                    if (existing.position_us != pos_us || (dur_us > 0 && existing.duration_us != dur_us))
+                    {
+                        existing.position_us = pos_us;
+                        if (dur_us > 0)
+                            existing.duration_us = dur_us;
+                        ++applied;
+                        return true;
+                    }
+                    return false;
+                }
+            }
+            next_resume_ts[rid] = ts;
+            HomeItem hitem{rid, rname, std::string(row.group_title),
+                           std::string(row.tvg_logo), true, pos_us, dur_us};
+            hitem.cinema_kind = is_movie ? 0 : 1;
+            next_resumes.push_back(std::move(hitem));
+            ++applied;
+            return true;
+        }
         if (is_movie)
         {
             (void)library_.remember_vod(selected_source_id_, fp, row, "", ts);
@@ -632,6 +845,8 @@ int Model::apply_cloud_library_sync(const std::string &json)
         }
         if (top_key == "my_list" && val->Peek() == '[')
         {
+            if (!is_principal)
+                return val->SkipValue();
             return ReadArray(val, [&](JsonReader *entry) {
                 if (entry->Peek() != '{')
                     return entry->SkipValue();
@@ -679,6 +894,8 @@ int Model::apply_cloud_library_sync(const std::string &json)
         }
         if (top_key == "live_favorites" && val->Peek() == '[')
         {
+            if (!is_principal)
+                return val->SkipValue();
             return ReadArray(val, [&](JsonReader *entry) {
                 if (entry->Peek() != '{')
                     return entry->SkipValue();
@@ -739,6 +956,8 @@ int Model::apply_cloud_library_sync(const std::string &json)
                     return true;
                 if (kind == "channels")
                 {
+                    if (!is_principal)
+                        return true;
                     const auto it = live_map.find(id);
                     if (it != live_map.end())
                     {
@@ -809,7 +1028,32 @@ int Model::apply_cloud_library_sync(const std::string &json)
     if (!synced_ok)
         return 0;
 
-    if (user_changed)
+    if (!is_principal)
+    {
+        std::stable_sort(next_resumes.begin(), next_resumes.end(),
+                         [&](const HomeItem &a, const HomeItem &b) {
+                             return next_resume_ts[a.id] > next_resume_ts[b.id];
+                         });
+        bool changed = (next_resumes.size() != profile_resumes_.size());
+        if (!changed)
+        {
+            for (std::size_t i = 0; i < next_resumes.size(); ++i)
+            {
+                if (next_resumes[i].id != profile_resumes_[i].id ||
+                    next_resumes[i].position_us != profile_resumes_[i].position_us)
+                {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        profile_resumes_ = std::move(next_resumes);
+        if (changed)
+            ++revision_;
+        return applied;
+    }
+
+    if (user_changed && is_principal)
     {
         (void)iptv::SaveUserState(path("iptv-favorites-v1.bin"), path("iptv-history-v1.bin"), user_);
     }
@@ -818,6 +1062,131 @@ int Model::apply_cloud_library_sync(const std::string &json)
         ++revision_;
     }
     return applied;
+}
+
+void Model::switch_profile_cache(const std::string &profile_id)
+{
+    active_profile_id_ = profile_id.empty() ? "principal" : profile_id;
+    profile_resumes_.clear();
+    const bool is_principal = (active_profile_id_ == "principal");
+    if (!is_principal)
+    {
+        // Secondary profiles never display Principal's local lists/history,
+        // and never erase Principal's saved SQLite/binary files on disk.
+        user_.favorite_ids.clear();
+        user_.recent_channel_ids.clear();
+        favorite_order_.clear();
+        for (auto &h : channel_history_)
+            h = {};
+    }
+#ifdef APAZ_PS5_NATIVE
+    const std::string cache_path =
+        is_principal ? "/data/apazplayer/library_sync_cache.json"
+                     : ("/data/apazplayer/library_sync_cache_v2_" + active_profile_id_ + ".json");
+    if (FILE *fp = std::fopen(cache_path.c_str(), "rb"))
+    {
+        std::string buf;
+        char chunk[4096];
+        size_t n = 0;
+        while ((n = std::fread(chunk, 1, sizeof(chunk), fp)) > 0 && buf.size() < 524288)
+            buf.append(chunk, n);
+        std::fclose(fp);
+        if (!buf.empty())
+            (void)apply_cloud_library_sync(buf);
+    }
+#endif
+    ++revision_;
+}
+
+std::string Model::build_profile_sync_snapshot() const
+{
+    if (profile_resumes_.empty() || !is_set_up(active_source_))
+        return {};
+
+    std::string canon_src;
+    if (active_source_ == iptv::SourceKind::Xtream)
+    {
+        std::string server = sync_trim(xtream_.server_url);
+        for (char &c : server)
+            c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c);
+        if (!server.empty() && server.back() != '/')
+            server.push_back('/');
+        canon_src = sync_sha256_hex("apaz-src:xtream|" + server + "|" + sync_trim(xtream_.username) + "|" + xtream_.password).substr(0, 32);
+    }
+    else if (active_source_ == iptv::SourceKind::Custom)
+    {
+        const std::string clean = sync_trim(custom_url_);
+        if (!clean.empty())
+            canon_src = sync_sha256_hex("apaz-src:m3u|" + clean).substr(0, 32);
+    }
+    if (canon_src.size() != 32)
+        return {};
+
+    const auto escape = [](std::string_view in) {
+        std::string out;
+        out.reserve(in.size() + 8);
+        for (unsigned char c : in)
+        {
+            if (c == '\\') out += "\\\\";
+            else if (c == '"') out += "\\\"";
+            else if (c == '\n') out += "\\n";
+            else if (c == '\r') out += "\\r";
+            else if (c == '\t') out += "\\t";
+            else if (c >= 0x20) out.push_back(static_cast<char>(c));
+        }
+        return out;
+    };
+
+    const std::int64_t now_ms = static_cast<std::int64_t>(platform::unix_time()) * 1000LL;
+    std::string hist = "[";
+    std::string pos = "{";
+    bool first = true;
+    int count = 0;
+
+    for (const auto &r : profile_resumes_)
+    {
+        if (r.position_us == 0 || r.id.empty())
+            continue;
+        const std::string pid = sync_extract_vod_provider_id(r.id);
+        if (pid.empty())
+            continue;
+        const std::string media_kind = (r.cinema_kind == 1) ? "series" : "movies";
+        const std::string item_id = sync_hash_vod(canon_src, media_kind, pid);
+        if (item_id.size() != 24)
+            continue;
+        const double pos_sec = static_cast<double>(r.position_us) / 1000000.0;
+        const double dur_sec = static_cast<double>(r.duration_us) / 1000000.0;
+        const std::int64_t entry_ms = now_ms - static_cast<std::int64_t>(count) * 1000LL;
+        if (!first)
+        {
+            hist.push_back(',');
+            pos.push_back(',');
+        }
+        first = false;
+        hist += "{\"source\":\"" + canon_src + "\",\"kind\":\"" + media_kind +
+                "\",\"id\":\"" + item_id + "\",\"name\":\"" + escape(r.title) +
+                "\",\"title\":\"" + escape(r.title) + "\",\"position\":" + std::to_string(pos_sec) +
+                ",\"duration\":" + std::to_string(dur_sec) + ",\"completed\":false,\"at\":" +
+                std::to_string(entry_ms);
+        if (!r.logo.empty())
+            hist += ",\"posterUrl\":\"" + escape(r.logo) + "\"";
+        hist.push_back('}');
+
+        pos += "\"apaz-position:" + canon_src + ":" + media_kind + ":" + item_id + ":\":{\"position\":" +
+               std::to_string(pos_sec);
+        if (dur_sec > 0.0)
+            pos += ",\"duration\":" + std::to_string(dur_sec);
+        pos += ",\"updated_at\":" + std::to_string(entry_ms) + "}";
+        ++count;
+        if (count >= 40)
+            break;
+    }
+
+    if (count == 0)
+        return {};
+    hist.push_back(']');
+    pos.push_back('}');
+    return "{\"watch_history\":" + hist + ",\"resume_positions\":" + pos + "}";
 }
 
 }

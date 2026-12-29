@@ -36,8 +36,8 @@ constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.61";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.61 PS5";
+constexpr const char *kAppVersion = "1.0.62";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.62 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -57,6 +57,11 @@ ptv::platform::LicenseState g_state;
 ptv::platform::NetworkState g_network_state;
 std::vector<ptv::platform::RemotePlaylist> g_pending_playlists;
 std::string g_pending_library_sync;
+std::string g_pending_library_profile;
+std::string g_active_profile_id = "principal";
+std::string g_pending_profile_snapshot;
+std::string g_pending_profile_snapshot_id;
+bool g_force_library_sync = false;
 
 int g_net_samples_ms[3] = {0, 0, 0};
 int g_net_sample_count = 0;
@@ -1366,13 +1371,54 @@ std::string build_ps5_library_snapshot()
     return out;
 }
 
+std::string sanitize_profile_id(const std::string &raw)
+{
+    std::string out;
+    for (unsigned char c : raw)
+    {
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
+            out.push_back(static_cast<char>(c));
+        else if (c >= 'A' && c <= 'Z')
+            out.push_back(static_cast<char>(c - 'A' + 'a'));
+    }
+    if (out.size() > 32)
+        out.resize(32);
+    return out.empty() ? "principal" : out;
+}
+
+std::string read_active_profile_id()
+{
+    const std::lock_guard<std::mutex> guard(g_lock);
+    return g_active_profile_id.empty() ? "principal" : g_active_profile_id;
+}
+
 void sync_library_with_panel(const std::string &token)
 {
     if (token.empty())
         return;
 
-    const std::string cache_path = tv_data_file("library_sync_cache.json");
-    const std::string snapshot = build_ps5_library_snapshot();
+    const std::string profile_id = read_active_profile_id();
+    const bool is_principal = (profile_id == "principal");
+    const std::string cache_name = is_principal ? "library_sync_cache.json"
+                                                : ("library_sync_cache_v2_" + profile_id + ".json");
+    const std::string cache_path = tv_data_file(cache_name.c_str());
+    // For Principal, push local disk favorites/history; for secondary profiles
+    // (Famille, Invité, Enfants), push only that profile's in-memory snapshot.
+    std::string snapshot;
+    if (is_principal)
+    {
+        snapshot = build_ps5_library_snapshot();
+    }
+    else
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        if (g_pending_profile_snapshot_id == profile_id && !g_pending_profile_snapshot.empty())
+        {
+            snapshot = std::move(g_pending_profile_snapshot);
+            g_pending_profile_snapshot.clear();
+            g_pending_profile_snapshot_id.clear();
+        }
+    }
     const bool has_local_push = !snapshot.empty();
 
     CURL *easy = curl_easy_init();
@@ -1385,8 +1431,9 @@ void sync_library_with_panel(const std::string &token)
     headers = curl_slist_append(headers, "Accept: application/json");
     headers = curl_slist_append(headers, auth.c_str());
 
+    std::string url = std::string(kPanelLibraryUrl) + "?profile=" + profile_id + "&include_profiles=1";
     std::string response;
-    curl_easy_setopt(easy, CURLOPT_URL, kPanelLibraryUrl);
+    curl_easy_setopt(easy, CURLOPT_URL, url.c_str());
     curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
     if (has_local_push)
     {
@@ -1413,9 +1460,12 @@ void sync_library_with_panel(const std::string &token)
         !response.empty() && response.size() <= kMaxResponseBytes &&
         response.find("\"synced\":true") != std::string::npos)
     {
+        if (read_active_profile_id() != profile_id)
+            return;
         write_small_file(cache_path, response);
         const std::lock_guard<std::mutex> guard(g_lock);
         g_pending_library_sync = std::move(response);
+        g_pending_library_profile = profile_id;
         g_library_sync_ready = true;
     }
 }
@@ -1490,10 +1540,25 @@ void *heartbeat_worker(void *)
                     curl_easy_cleanup(easy);
                 }
             }
-            // Sync library immediately on first tick (after 8s) and every 20s thereafter.
+            // Sync library immediately on first tick (after 8s), on profile switch, and every 20s thereafter.
             sync_library_with_panel(token);
         }
-        sleep(20);
+        const std::string synced_profile = read_active_profile_id();
+        for (int s = 0; s < 20; ++s)
+        {
+            sleep(1);
+            bool wake = false;
+            {
+                const std::lock_guard<std::mutex> guard(g_lock);
+                if (g_force_library_sync)
+                {
+                    g_force_library_sync = false;
+                    wake = true;
+                }
+            }
+            if (wake || read_active_profile_id() != synced_profile)
+                break;
+        }
     }
     return nullptr;
 }
@@ -1615,14 +1680,50 @@ bool license_take_playlists(std::vector<RemotePlaylist> *out)
     return true;
 }
 
+void license_set_active_profile(const std::string &profile_id)
+{
+    const std::string clean = sanitize_profile_id(profile_id);
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        g_active_profile_id = clean;
+        g_pending_library_sync.clear();
+        g_pending_library_profile.clear();
+        g_library_sync_ready = false;
+        g_pending_profile_snapshot.clear();
+        g_pending_profile_snapshot_id.clear();
+        g_force_library_sync = true;
+    }
+    write_small_file(tv_data_file("active_profile.txt"), clean);
+}
+
+void license_set_profile_snapshot(const std::string &profile_id, const std::string &json)
+{
+    const std::string clean = sanitize_profile_id(profile_id);
+    if (clean == "principal" || json.empty())
+        return;
+    const std::lock_guard<std::mutex> guard(g_lock);
+    g_pending_profile_snapshot_id = clean;
+    g_pending_profile_snapshot = json;
+    g_force_library_sync = true;
+}
+
 bool license_take_library_sync(std::string *out)
 {
     const std::lock_guard<std::mutex> guard(g_lock);
     if (!g_library_sync_ready)
         return false;
+    const std::string current_profile = g_active_profile_id.empty() ? "principal" : g_active_profile_id;
+    if (!g_pending_library_profile.empty() && g_pending_library_profile != current_profile)
+    {
+        g_pending_library_sync.clear();
+        g_pending_library_profile.clear();
+        g_library_sync_ready = false;
+        return false;
+    }
     if (out)
         *out = std::move(g_pending_library_sync);
     g_pending_library_sync.clear();
+    g_pending_library_profile.clear();
     g_library_sync_ready = false;
     return true;
 }

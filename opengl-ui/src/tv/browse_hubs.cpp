@@ -1113,7 +1113,7 @@ void SourcesHub::draw(ui::Canvas &canvas) const
                  qr_banner.y + 96.0f, 34.0f, theme.text);
         ui::paragraph(
             draw, fonts.regular,
-            tr("1. Scannez ce QR code avec votre telephone pour coller votre lien M3U ou Xtream.\n2. Selectionnez « Actualiser mes playlists » ci-dessous pour charger vos chaines.\nAucune saisie a la manette necessaire."),
+            tr("1. Scannez ce QR code avec votre téléphone pour coller votre lien M3U ou Xtream.\n2. Sélectionnez « Actualiser mes playlists » ci-dessous pour charger vos chaînes.\nAucune saisie à la manette nécessaire."),
             tx, qr_banner.y + 138.0f, 21.0f, tw, 31.0f, theme.text_muted, 4);
         if (!shared_.member_code.empty())
         {

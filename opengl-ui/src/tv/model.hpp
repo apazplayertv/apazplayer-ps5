@@ -348,6 +348,10 @@ class Model
     bool toggle_vod_favorite(unsigned index);
     bool is_vod_favorite(unsigned index) const;
     int apply_cloud_library_sync(const std::string &json);
+    void switch_profile_cache(const std::string &profile_id);
+    std::string build_profile_sync_snapshot() const;
+    std::string active_profile_id_ = "principal";
+    std::vector<HomeItem> profile_resumes_;
     struct CinemaCategory
     {
         std::string name;

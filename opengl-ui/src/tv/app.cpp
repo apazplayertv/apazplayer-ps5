@@ -198,6 +198,7 @@ App::App(Model &model, const ui::Fonts &fonts, std::uint32_t glass_texture,
     announcements_.style.duration = 10.0f;
     announcements_.set_bounds({kMargin, 34.0f, kWidth - 2.0f * kMargin, 600.0f});
 
+    set_interface_language(static_cast<unsigned>(settings.interface_language));
     tabs_.style.theme = theme;
     tabs_.style.theme.secondary = Color::rgb(0x12171e, .011f);
     tabs_.style.theme.outline = kClear;
@@ -644,7 +645,7 @@ void App::draw_license(ui::Canvas &canvas) const
         license_.status == "trial" && (license_.offer_claimed || license_.days_remaining > 30);
     const std::string heading =
         blocking
-            ? tr("Prolongez votre essai depuis votre telephone")
+            ? tr("Prolongez votre essai depuis votre téléphone")
             : (license_.status == "active_lifetime"
                    ? tr("ApazPlayer - Licence A vie active")
                    : (license_.status == "active_1y"
@@ -656,9 +657,9 @@ void App::draw_license(ui::Canvas &canvas) const
     if (blocking)
         sub = tr("Votre periode d'essai est terminee. Scannez ce QR code pour continuer sur votre PS5.");
     else if (license_.status == "trial")
-        sub = tr("Scannez ce QR code avec votre telephone pour coller votre lien M3U ou Xtream.");
+        sub = tr("Scannez ce QR code avec votre téléphone pour coller votre lien M3U ou Xtream.");
     else
-        sub = tr("Gerez vos playlists M3U et Xtream depuis votre telephone.");
+        sub = tr("Gérez vos playlists M3U et Xtream depuis votre téléphone.");
     ui::text(list, fonts.regular, sub, 220, 248, 22, theme.text_muted);
 
     // Top-right pill badge: discreet playlist-first pill
@@ -748,12 +749,12 @@ void App::draw_license(ui::Canvas &canvas) const
         const char *title;
         const char *desc;
     } steps[3] = {
-        {"1", "Scannez le QR code avec votre telephone",
-         "Ouvrez la page securisee directement depuis l'appareil photo."},
+        {"1", "Scannez le QR code avec votre téléphone",
+         "Ouvrez la page sécurisée directement depuis l'appareil photo."},
         {"2", "Ajoutez votre playlist M3U ou Xtream",
-         "Collez votre lien en quelques secondes, sans rien taper a la manette."},
+         "Collez votre lien en quelques secondes, sans rien taper à la manette."},
         {"3", "Actualisez dans Sources pour regarder",
-         "Vos chaines, films et series s'affichent automatiquement."},
+         "Vos chaînes, films et séries s'affichent automatiquement."},
     };
 
     float sy = 556.0f;
@@ -1522,6 +1523,8 @@ bool App::remote_search(const char *query)
     return true;
 }
 
+static bool g_family_picked_this_launch = false;
+
 void App::update(const InputFrame &input, float dt, ui::Feedback &feedback)
 {
     const bool activity = input.pressed || input.held || input.nav != Direction::none ||
@@ -1539,6 +1542,17 @@ void App::update(const InputFrame &input, float dt, ui::Feedback &feedback)
     if (intro_ < 0.0f)
     {
         step(input, dt, feedback);
+        if (family_start_pending_ && !g_family_picked_this_launch && !language_open_ && !license_open_ && !storage_open() &&
+            shared_.clock > 0.4f)
+        {
+            family_start_pending_ = false;
+            family_mandatory_ = true;
+            family_open_ = true;
+        }
+        else if (g_family_picked_this_launch && family_start_pending_)
+        {
+            family_start_pending_ = false;
+        }
         return;
     }
     // The opening plays over the app, which keeps loading under it and is
@@ -1700,6 +1714,7 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
         std::string library_sync_json;
         if (license_.usable && !model.refreshing() && platform::license_take_library_sync(&library_sync_json))
         {
+            load_family_profiles_from_json(library_sync_json);
             (void)model.apply_cloud_library_sync(library_sync_json);
         }
     }
@@ -1776,6 +1791,13 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
                 return;
             }
         }
+    }
+    else if (family_open_)
+    {
+        ensure_family_profiles_loaded();
+        shared_.images.update(family_avatar_urls());
+        handle_family_picker(input, feedback);
+        return;
     }
     else if (language_open_)
     {
@@ -1994,10 +2016,11 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
         vod_.update();
     if (current_page_ == kHome || current_page_ == kFavorites)
         home_.update();
-    shared_.images.update(browsing()                ? live_.image_urls()
-                          : vod_page()  ? vod_.image_urls()
+    shared_.images.update(family_open_ ? family_avatar_urls()
+                          : browsing() ? live_.image_urls()
+                          : vod_page() ? vod_.image_urls()
                           : (current_page_ == kHome || current_page_ == kFavorites) ? home_.image_urls()
-                                                    : std::vector<std::string>{});
+                                       : std::vector<std::string>{});
     if(current_page_==kCategories)categories_.update();
     sources_.update(dt);
     search_.update(dt);
@@ -2153,6 +2176,13 @@ void App::handle_settings_home(const InputFrame &input,ui::Feedback &feedback)
         if (input.nav == Direction::up) settings_focus_ = std::max(0, settings_focus_ - 1);
         if (input.nav == Direction::down) settings_focus_ = std::min(9, settings_focus_ + 1);
     }
+    if (input.is_pressed(Action::r3))
+    {
+        family_focus_ = active_family_;
+        family_mandatory_ = false;
+        family_open_ = true;
+        return;
+    }
     if((input.is_pressed(Action::confirm)&&settings_focus_==9)||input.is_pressed(Action::north))
     {
         language_choice_=0;for(int i=0;i<kQuickLanguageCount;++i)if(kQuickLanguages[i]==shared_.settings.interface_language)language_choice_=i;
@@ -2179,6 +2209,260 @@ void App::handle_settings_home(const InputFrame &input,ui::Feedback &feedback)
     apply_settings();feedback.play(audio::Cue::select);
 }
 
+static std::uint32_t parse_hex_color(std::string_view hex, std::uint32_t fallback)
+{
+    if (hex.size() == 7 && hex[0] == '#')
+    {
+        std::uint32_t val = 0;
+        for (size_t i = 1; i < 7; ++i)
+        {
+            char c = hex[i];
+            std::uint32_t d = 0;
+            if (c >= '0' && c <= '9') d = static_cast<std::uint32_t>(c - '0');
+            else if (c >= 'a' && c <= 'f') d = static_cast<std::uint32_t>(c - 'a' + 10);
+            else if (c >= 'A' && c <= 'F') d = static_cast<std::uint32_t>(c - 'A' + 10);
+            else return fallback;
+            val = (val << 4) | d;
+        }
+        return val;
+    }
+    return fallback;
+}
+
+static std::string extract_json_str(std::string_view obj, std::string_view key)
+{
+    std::string needle = "\"" + std::string(key) + "\"";
+    size_t pos = obj.find(needle);
+    if (pos == std::string_view::npos) return {};
+    pos = obj.find(':', pos + needle.size());
+    if (pos == std::string_view::npos) return {};
+    ++pos;
+    while (pos < obj.size() && (obj[pos] == ' ' || obj[pos] == '\t')) ++pos;
+    if (pos >= obj.size() || obj[pos] != '"') return {};
+    ++pos;
+    std::string out;
+    while (pos < obj.size() && obj[pos] != '"')
+    {
+        if (obj[pos] == '\\' && pos + 1 < obj.size())
+        {
+            ++pos;
+            if (obj[pos] == '/' || obj[pos] == '"' || obj[pos] == '\\') out.push_back(obj[pos]);
+            else out.push_back(obj[pos]);
+        }
+        else out.push_back(obj[pos]);
+        ++pos;
+    }
+    return out;
+}
+
+void App::load_family_profiles_from_json(std::string_view json)
+{
+    const size_t key = json.find("\"profiles\"");
+    if (key == std::string_view::npos) return;
+    const size_t arr_start = json.find('[', key);
+    if (arr_start == std::string_view::npos) return;
+    const size_t arr_end = json.find(']', arr_start);
+    if (arr_end == std::string_view::npos) return;
+    std::vector<SyncedFamilyProfile> parsed;
+    size_t cur = arr_start + 1;
+    static constexpr std::uint32_t kDefaults[5] = {0xffb86c, 0x40d9ff, 0xb18cff, 0x6ee7a8, 0xff7b9c};
+    while (cur < arr_end && parsed.size() < 5)
+    {
+        const size_t obj_start = json.find('{', cur);
+        if (obj_start == std::string_view::npos || obj_start >= arr_end) break;
+        const size_t obj_end = json.find('}', obj_start);
+        if (obj_end == std::string_view::npos || obj_end > arr_end) break;
+        std::string_view obj = json.substr(obj_start, obj_end - obj_start + 1);
+        SyncedFamilyProfile p;
+        p.id = extract_json_str(obj, "id");
+        p.name = extract_json_str(obj, "name");
+        p.avatar_url = extract_json_str(obj, "avatar_url");
+        p.color = parse_hex_color(extract_json_str(obj, "color"), kDefaults[parsed.size()]);
+        p.kids = (obj.find("\"kids\":true") != std::string_view::npos ||
+                  obj.find("\"kids\": true") != std::string_view::npos);
+        if (!p.id.empty())
+        {
+            if (p.name.empty()) p.name = p.id;
+            parsed.push_back(std::move(p));
+        }
+        cur = obj_end + 1;
+    }
+    if (!parsed.empty())
+    {
+        family_profiles_ = std::move(parsed);
+        family_profiles_loaded_ = true;
+        if (active_family_ >= static_cast<int>(family_profiles_.size())) active_family_ = 0;
+        if (family_focus_ >= static_cast<int>(family_profiles_.size())) family_focus_ = 0;
+    }
+}
+
+static std::string default_avatar_for_profile(const std::string &id, bool kids)
+{
+    if (id == "principal" || id == "famille" || id == "invite" || id == "enfants")
+        return "https://panel.apazplayer.com/avatars/" + id + ".jpg";
+    return kids ? "https://panel.apazplayer.com/avatars/enfants.jpg"
+                : "https://panel.apazplayer.com/avatars/principal.jpg";
+}
+
+void App::ensure_family_profiles_loaded()
+{
+    if (family_profiles_loaded_) return;
+    family_profiles_loaded_ = true;
+    family_profiles_ = {
+        {"principal", "Principal", "https://panel.apazplayer.com/avatars/principal.jpg", 0xffb86c, false},
+        {"famille", "Famille", "https://panel.apazplayer.com/avatars/famille.jpg", 0x40d9ff, false},
+        {"invite", "Invité", "https://panel.apazplayer.com/avatars/invite.jpg", 0xb18cff, false},
+        {"enfants", "Enfants", "https://panel.apazplayer.com/avatars/enfants.jpg", 0x6ee7a8, true},
+    };
+#ifdef APAZ_PS5_NATIVE
+    if (FILE *fp = std::fopen("/data/apazplayer/library_sync_cache.json", "rb"))
+    {
+        std::string buf;
+        char chunk[4096];
+        size_t n = 0;
+        while ((n = std::fread(chunk, 1, sizeof(chunk), fp)) > 0 && buf.size() < 262144)
+            buf.append(chunk, n);
+        std::fclose(fp);
+        if (!buf.empty()) load_family_profiles_from_json(buf);
+    }
+#endif
+}
+
+std::vector<std::string> App::family_avatar_urls() const
+{
+    std::vector<std::string> urls;
+    for (const auto &p : family_profiles_)
+        urls.push_back(p.avatar_url.empty() ? default_avatar_for_profile(p.id, p.kids) : p.avatar_url);
+    return urls;
+}
+
+void App::apply_family_profile(int index)
+{
+    ensure_family_profiles_loaded();
+    if (family_profiles_.empty()) return;
+    active_family_ = std::clamp(index, 0, static_cast<int>(family_profiles_.size()) - 1);
+    const auto &prof = family_profiles_[static_cast<size_t>(active_family_)];
+    const bool block_adult = prof.kids || prof.id == "famille";
+    shared_.model.set_hide_adult(block_adult ? true : shared_.settings.hide_adult);
+    platform::license_set_active_profile(prof.id);
+    shared_.model.switch_profile_cache(prof.id);
+    shared_.toasts.push(ui::StatusKind::info,
+                        std::string(tr("Profil actif : ")) + prof.name);
+}
+
+void App::handle_family_picker(const InputFrame &input, ui::Feedback &feedback)
+{
+    ensure_family_profiles_loaded();
+    const int count = std::max(1, static_cast<int>(family_profiles_.size()));
+    const int old = family_focus_;
+    if (input.nav == Direction::left)
+        --family_focus_;
+    if (input.nav == Direction::right)
+        ++family_focus_;
+    family_focus_ = std::clamp(family_focus_, 0, count - 1);
+    if (old != family_focus_)
+        feedback.play(audio::Cue::focus);
+    if (!family_mandatory_ && (input.is_pressed(Action::back) || input.is_pressed(Action::r3)))
+    {
+        family_open_ = false;
+        return;
+    }
+    if (input.is_pressed(Action::confirm))
+    {
+        apply_family_profile(family_focus_);
+        g_family_picked_this_launch = true;
+        family_mandatory_ = false;
+        family_open_ = false;
+        show_tab(kHome, false);
+        feedback.play(audio::Cue::select);
+    }
+}
+
+void App::draw_family_picker(ui::Canvas &canvas) const
+{
+    const bool covering_boot =
+        family_start_pending_ && !g_family_picked_this_launch && !language_open_ && !license_open_;
+    if (!family_open_ && !covering_boot)
+        return;
+    const_cast<App *>(this)->ensure_family_profiles_loaded();
+    auto &draw = canvas.list;
+    const auto &fonts = canvas.fonts;
+    const auto &theme = shared_.theme;
+    // 100% opaque themed backdrop — never exposes adult posters/titles behind "Qui est-ce ?"
+    draw.gradient_rect({0, 0, 1920, 1080}, 0,
+                       gfx::mix(tone::night, tone::accent, 0.14f),
+                       tone::night);
+    draw.glow({560, 140, 800, 420}, 200.0f, 260.0f, tone::accent.with_alpha(0.18f));
+    draw_mark(draw, kMargin + 22.0f, kHeaderY, 48.0f);
+    ui::text(draw, fonts.display, "apazplayer", kMargin + 58.0f, baseline_for(kHeaderY, 30.0f),
+             30.0f, theme.text);
+    if (!family_open_)
+        return;
+    const int count = std::min(5, static_cast<int>(family_profiles_.size()));
+    const float card_w = count >= 5 ? 200.0f : 220.0f;
+    const float gap = count >= 5 ? 40.0f : 52.0f;
+    const float start_x = (1920.0f - (count * card_w + (count - 1) * gap)) * 0.5f;
+    for (int i = 0; i < count; ++i)
+    {
+        const auto &prof = family_profiles_[static_cast<size_t>(i)];
+        const Color col = Color::rgb(prof.color);
+        const float cx = start_x + i * (card_w + gap);
+        const bool sel = (i == family_focus_);
+        const float pad = sel ? 18.0f : -2.0f;
+        const Rect avatar{cx - pad, 390.0f - pad, card_w + pad * 2.0f, card_w + pad * 2.0f};
+        if (sel)
+            draw.glow(avatar.inset(-16.0f), 28.0f, 32.0f, kWhite.with_alpha(0.22f));
+        draw.bordered_rect(avatar, sel ? 24.0f : 20.0f, col.with_alpha(sel ? 0.30f : 0.12f),
+                           sel ? 5.0f : 1.5f, sel ? kWhite : kWhite.with_alpha(0.18f));
+        const std::string eff_url = prof.avatar_url.empty()
+                                        ? default_avatar_for_profile(prof.id, prof.kids)
+                                        : prof.avatar_url;
+        const ImageTexture img = shared_.images.find(eff_url);
+        if (img.id != 0 && img.width > 0 && img.height > 0)
+        {
+            const Rect inner = avatar.inset(sel ? 6.0f : 4.0f);
+            draw.image(img.id, inner, {0, 0, 1, 1}, sel ? kWhite : Color::rgb(0x8899aa));
+            if (!sel)
+                draw.rounded_rect(inner, 16.0f, Color::rgb(0x050a14, 0.50f));
+        }
+        else
+        {
+            std::string initial = prof.name.empty() ? "?" : prof.name.substr(0, 1);
+            if (initial[0] >= 'a' && initial[0] <= 'z')
+                initial[0] = static_cast<char>(initial[0] - 'a' + 'A');
+            ui::text(draw, fonts.display, initial, avatar.cx(), avatar.cy() + 26.0f, sel ? 88.0f : 72.0f,
+                     sel ? col : col.with_alpha(0.45f), gfx::Align::center);
+        }
+        ui::text(draw, fonts.semibold, tr(prof.name.c_str()), avatar.cx(), sel ? 682.0f : 668.0f,
+                 sel ? 34.0f : 28.0f, sel ? kWhite : theme.text_muted.with_alpha(0.55f),
+                 gfx::Align::center);
+    }
+    if (member_qr_size_ > 0 && !member_qr_.empty())
+    {
+        const float qr_px = 86.0f;
+        const float pill_w = 340.0f;
+        const float pill_h = 108.0f;
+        const Rect pill{1920.0f - kMargin - pill_w, 1080.0f - 62.0f - pill_h, pill_w, pill_h};
+        draw.bordered_rect(pill, 16.0f, Color::rgb(0x0b1222, 0.58f), 1.0f,
+                           kWhite.with_alpha(0.12f));
+        const float qleft = pill.x + 11.0f;
+        const float qtop = pill.y + 11.0f;
+        draw.rounded_rect({qleft, qtop, qr_px, qr_px}, 10.0f, kWhite);
+        const float pad = 6.0f;
+        const float cell = (qr_px - pad * 2.0f) / static_cast<float>(member_qr_size_);
+        for (int y = 0; y < member_qr_size_; ++y)
+            for (int x = 0; x < member_qr_size_; ++x)
+                if (member_qr_[static_cast<std::size_t>(y * member_qr_size_ + x)])
+                    draw.rounded_rect({qleft + pad + x * cell, qtop + pad + y * cell, cell + 0.15f, cell + 0.15f},
+                                      0.0f, Color::rgb(0x06101f));
+        ui::text(draw, fonts.semibold, tr("Personnaliser les profils"), qleft + qr_px + 16.0f,
+                 pill.y + 46.0f, 18.0f, theme.text.with_alpha(0.92f));
+        if (!license_.member_code.empty())
+            ui::text(draw, fonts.mono, license_.member_code, qleft + qr_px + 16.0f,
+                     pill.y + 74.0f, 16.0f, Color::rgb(0x7dede5, 0.85f));
+    }
+}
+
 void App::draw_language_picker(ui::Canvas &canvas) const
 {
     if(!language_open_)return;
@@ -2186,25 +2470,30 @@ void App::draw_language_picker(ui::Canvas &canvas) const
     const std::string_view active_lang = interface_language();
     const bool is_cjk = active_lang == "ja" || active_lang == "zh";
     const char *check_mark = is_cjk ? "[OK]" : "✓";
-    draw.rounded_rect({0,0,1920,1080},0,tone::night.with_alpha(.91f));
-    draw.bordered_rect({390,169,1140,742},20,tone::panel,1,theme.outline);
-    ui::text(draw,fonts.semibold,tr("Choisir la langue"),430,227,36,theme.text);
-    ui::text(draw,fonts.regular,tr("Appliquée immédiatement"),430,263,21,theme.text_muted);
+    // Same full-screen opaque themed backdrop + official bird logo as the Profile Picker
+    draw.gradient_rect({0,0,1920,1080},0,gfx::mix(tone::night,tone::accent,0.14f),tone::night);
+    draw.glow({560,120,800,420},200.0f,260.0f,tone::accent.with_alpha(0.18f));
+    draw_mark(draw,kMargin+22.0f,kHeaderY,48.0f);
+    ui::text(draw,fonts.display,"apazplayer",kMargin+58.0f,baseline_for(kHeaderY,30.0f),30.0f,theme.text);
+    ui::text(draw,fonts.semibold,tr("Choisir la langue"),960.0f,210.0f,46.0f,theme.text,gfx::Align::center);
+    ui::text(draw,fonts.regular,tr("Appliquée immédiatement"),960.0f,252.0f,22.0f,theme.text_muted,gfx::Align::center);
     for(int i=0;i<kQuickLanguageCount;++i)
     {
         const int col = i % 2;
         const int r = i / 2;
-        const Rect row{430.f + col * 542.f, 297.f + r * 76.f, 518.f, 64.f};
-        if(i==language_choice_)draw.bordered_rect(row,10,tone::accent.with_alpha(.16f),2,tone::accent);
-        else draw.bordered_rect(row,10,tone::night.with_alpha(.35f),1,theme.outline.with_alpha(.55f));
+        const Rect row{430.f + col * 542.f, 304.f + r * 78.f, 518.f, 66.f};
+        const bool sel = (i==language_choice_);
+        const bool active = (shared_.settings.interface_language==kQuickLanguages[i]);
+        draw.bordered_rect(row,16.f,sel?tone::accent.with_alpha(.22f):kWhite.with_alpha(.045f),
+                           sel?2.5f:1.f,sel?kWhite:kWhite.with_alpha(active?.45f:.10f));
         const std::string name=language_name(kQuickLanguages[i]);const auto &face=face_for(fonts,fonts.semibold,name);
-        ui::text(draw,face,readable(face,name),row.x+26.f,row.y+42.f,26,theme.text);
-        if(shared_.settings.interface_language==kQuickLanguages[i])
-            ui::text(draw,fonts.semibold,check_mark,row.x+row.w-(is_cjk ? 72.f : 44.f),row.y+42.f,is_cjk ? 20 : 25,tone::accent);
+        ui::text(draw,face,readable(face,name),row.x+28.f,row.y+43.f,26,sel?kWhite:theme.text);
+        if(active)
+            ui::text(draw,fonts.semibold,check_mark,row.x+row.w-(is_cjk ? 72.f : 44.f),row.y+43.f,is_cjk ? 20 : 25,tone::accent);
     }
     ui::text(draw,fonts.regular,
              language_first_launch_ ? tr("Croix · Enregistrer") : tr("Croix · Enregistrer     Rond · Annuler"),
-             430,871,21,theme.text_muted);
+             960.f,900.f,21,theme.text_muted,gfx::Align::center);
 }
 
 void App::draw_settings(ui::Canvas &canvas) const
@@ -2272,7 +2561,7 @@ void App::draw_settings(ui::Canvas &canvas) const
         ui::text(draw, fonts.semibold, tr("AJOUTER MA PLAYLIST"), qinfo_x, qr_card.y + 51.0f, 15, theme.text_muted);
         ui::text(draw, fonts.mono, license_.member_code.empty() ? "..." : license_.member_code,
                  qinfo_x, qr_card.y + 87.0f, 24, tone::accent);
-        ui::text(draw, fonts.regular, tr("Scanner avec votre telephone"), qinfo_x, qr_card.y + 121.0f, 16, theme.text_muted);
+        ui::text(draw, fonts.regular, tr("Scanner avec votre téléphone"), qinfo_x, qr_card.y + 121.0f, 14, theme.text_muted);
         ui::text(draw, fonts.mono, "panel.apazplayer.com", qinfo_x, qr_card.y + 161.0f, 15, tone::accent);
         ui::text(draw, fonts.regular, tr("M3U / Xtream en 30 s"), qinfo_x, qr_card.y + 185.0f, 15, theme.text_muted);
         const std::string qr_status =
@@ -2718,7 +3007,11 @@ void App::draw_hints(ui::Canvas &canvas) const
             current_page_==kSources?tr("Carré  Gérer une source     Options  Actualiser"):
             vod_page()?tr("Carré  Ma liste     Triangle  Rechercher     R3  Trier     Pavé tactile  Fiche"):tr("Préférences enregistrées sur cette console");
         ui::text(canvas.list,canvas.fonts.regular,canvas.fonts.regular.font->fit(detail,18,920),kMargin,1022,18,shared_.theme.text_muted);
-        ui::text(canvas.list,canvas.fonts.regular,tr("L1 / R1  Rubriques    Croix  Choisir    Rond  Retour"),1824,1022,18,shared_.theme.text_muted,gfx::Align::right);
+        ui::text(canvas.list,canvas.fonts.regular,
+                 current_page_==kSettings && !settings_advanced_
+                     ? tr("R3  Profils    L1 / R1  Rubriques    Croix  Choisir    Rond  Retour")
+                     : tr("L1 / R1  Rubriques    Croix  Choisir    Rond  Retour"),
+                 1824,1022,18,shared_.theme.text_muted,gfx::Align::right);
         return;
     }
 
@@ -2895,6 +3188,7 @@ void App::draw(Frame &frame, bool themed) const
     if (license_open_)
         draw_license(over);
     draw_language_picker(over);
+    draw_family_picker(over);
     frame.glass = !frame.overlay.empty();
     if (intro_ >= 0.0f)
         draw_intro(over);

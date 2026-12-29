@@ -307,8 +307,29 @@ class App
     bool language_open_=false;
     bool language_first_launch_=false;
     int language_choice_=0;
+    struct SyncedFamilyProfile
+    {
+        std::string id;
+        std::string name;
+        std::string avatar_url;
+        std::uint32_t color = 0x40d9ff;
+        bool kids = false;
+    };
+    bool family_open_=false;
+    bool family_mandatory_=false;
+    bool family_start_pending_=true;
+    bool family_profiles_loaded_=false;
+    int family_focus_=0;
+    int active_family_=0;
+    std::vector<SyncedFamilyProfile> family_profiles_;
+    void load_family_profiles_from_json(std::string_view json);
+    void ensure_family_profiles_loaded();
+    std::vector<std::string> family_avatar_urls() const;
+    void draw_family_picker(ui::Canvas &canvas) const;
+    void handle_family_picker(const InputFrame &input, ui::Feedback &feedback);
+    void apply_family_profile(int index);
     bool settings_advanced_=false;
-    int settings_focus_=0,settings_theme_focus_=4;
+    int settings_focus_=0,settings_theme_focus_=3;
     int form_top_ = -1; // the settings form's first focusable row
     // The backdrop leans toward the colour of the channel in focus.
     ui::SpringColor lean_;

@@ -904,6 +904,95 @@ bool Model::queue_vod(const iptv::ChannelView &item, const std::string &series, 
 bool Model::save_vod_progress(std::string_view id, std::uint64_t position_us,
                               std::uint64_t duration_us)
 {
+    const bool is_principal = (active_profile_id_.empty() || active_profile_id_ == "principal");
+    if (!is_principal)
+    {
+        const std::string rid(id);
+        const std::string match_id = (!vod_.series().empty() && vod_.catalog().Find(id) != iptv::Catalog::npos)
+                                         ? std::string(vod_.series())
+                                         : rid;
+        if (position_us == 0)
+        {
+            std::erase_if(profile_resumes_, [&](const HomeItem &r) { return r.id == rid || r.id == match_id; });
+        }
+        else
+        {
+            bool found = false;
+            for (std::size_t i = 0; i < profile_resumes_.size(); ++i)
+            {
+                auto &existing = profile_resumes_[i];
+                if (existing.id == rid || existing.id == match_id)
+                {
+                    existing.position_us = position_us;
+                    if (duration_us > 0)
+                        existing.duration_us = duration_us;
+                    if (i > 0)
+                    {
+                        HomeItem moved = std::move(existing);
+                        profile_resumes_.erase(profile_resumes_.begin() + static_cast<std::ptrdiff_t>(i));
+                        profile_resumes_.insert(profile_resumes_.begin(), std::move(moved));
+                    }
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+            {
+                HomeItem item;
+                item.id = rid;
+                item.on_demand = true;
+                item.position_us = position_us;
+                item.duration_us = duration_us;
+                if (const auto at = search_movies_.catalog().Find(id); at != iptv::Catalog::npos)
+                {
+                    const auto row = search_movies_.catalog()[at];
+                    item.title = std::string(row.name);
+                    item.detail = std::string(row.group_title);
+                    item.logo = std::string(row.tvg_logo);
+                    item.cinema_kind = 0;
+                }
+                else if (const auto at_s = search_shows_.catalog().Find(id); at_s != iptv::Catalog::npos)
+                {
+                    const auto row = search_shows_.catalog()[at_s];
+                    item.title = std::string(row.name);
+                    item.detail = std::string(row.group_title);
+                    item.logo = std::string(row.tvg_logo);
+                    item.cinema_kind = 1;
+                }
+                else if (const auto at_v = vod_.catalog().Find(id); at_v != iptv::Catalog::npos)
+                {
+                    const auto row = vod_.catalog()[at_v];
+                    item.title = std::string(row.name);
+                    item.detail = std::string(row.group_title);
+                    item.logo = std::string(row.tvg_logo);
+                    item.cinema_kind = 1;
+                    // Use parent series ID & poster so cloud sync matches show_map on all platforms
+                    if (!vod_.series().empty())
+                    {
+                        if (const auto at_show = search_shows_.catalog().Find(vod_.series());
+                            at_show != iptv::Catalog::npos)
+                        {
+                            const auto show_row = search_shows_.catalog()[at_show];
+                            item.id = std::string(show_row.id);
+                            if (item.logo.empty() && !show_row.tvg_logo.empty())
+                                item.logo = std::string(show_row.tvg_logo);
+                            if (item.detail.empty() && !show_row.group_title.empty())
+                                item.detail = std::string(show_row.group_title);
+                        }
+                        else
+                        {
+                            item.id = std::string(vod_.series());
+                        }
+                    }
+                }
+                if (!item.title.empty())
+                    profile_resumes_.insert(profile_resumes_.begin(), std::move(item));
+            }
+        }
+        platform::license_set_profile_snapshot(active_profile_id_, build_profile_sync_snapshot());
+        ++revision_;
+        return true;
+    }
     const bool saved = library_.save_playback_progress(id, position_us, duration_us);
     if (saved)
         ++revision_;
