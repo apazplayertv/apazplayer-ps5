@@ -60,6 +60,8 @@ class LiveHub
     int focus_ = 0;           // channel index in rows_
     int tool_ = 0;            // 0 = search, 1 = sort, 2 = dedup
     int category_focus_ = 2;  // 0 = favorites, 1 = recent, 2 = all categories, 3.. = provider categories
+    int cat_hold_dir_ = 0;
+    float cat_hold_start_ = 0.0f;
     bool dedup_ = true;
     bool auto_selected_ = false;
     bool prompt_ = false;

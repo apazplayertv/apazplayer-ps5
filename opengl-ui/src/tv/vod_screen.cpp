@@ -1715,22 +1715,30 @@ void VodScreen::handle_sidebar(const InputFrame &input, ui::Feedback &feedback)
         return;
     }
     const int old = sidebar_focus_;
-    if (input.nav == Direction::up)
-        --sidebar_focus_;
-    if (input.nav == Direction::down)
-        ++sidebar_focus_;
+    if (input.nav == Direction::up || input.nav == Direction::down)
+    {
+        const int dir = (input.nav == Direction::down) ? 1 : -1;
+        if (!input.nav_repeat || dir != sidebar_hold_dir_)
+        {
+            sidebar_hold_dir_ = dir;
+            sidebar_hold_start_ = shared_.clock;
+        }
+        const float held = input.nav_repeat ? std::max(0.0f, shared_.clock - sidebar_hold_start_) : 0.0f;
+        const int step = held >= 2.5f ? 8 : held >= 1.5f ? 4 : held >= 0.6f ? 2 : 1;
+        if (dir < 0 && old == 0 && !input.nav_repeat)
+        {
+            sidebar_focused_ = false;
+            toolbar_focused_ = true;
+            toolbar_focus_ = 0;
+            feedback.play(audio::Cue::focus);
+            return;
+        }
+        sidebar_focus_ = std::clamp(sidebar_focus_ + dir * step, 0, std::max(0, n - 1));
+    }
     if (input.is_pressed(Action::jump_prev))
         sidebar_focus_ -= kSidebarVisible;
     if (input.is_pressed(Action::jump_next))
         sidebar_focus_ += kSidebarVisible;
-    if (old == 0 && input.nav == Direction::up)
-    {
-        sidebar_focused_ = false;
-        toolbar_focused_ = true;
-        toolbar_focus_ = 0;
-        feedback.play(audio::Cue::focus);
-        return;
-    }
     ensure_sidebar_visible();
     if (old != sidebar_focus_)
         feedback.play(audio::Cue::focus);

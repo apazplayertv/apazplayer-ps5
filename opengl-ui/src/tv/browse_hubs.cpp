@@ -522,19 +522,29 @@ void LiveHub::handle(const InputFrame &input, ui::Feedback &feedback)
                 feedback.play(audio::Cue::error);
             return;
         }
-        if (input.nav == Direction::up)
+        if (input.nav == Direction::up || input.nav == Direction::down)
         {
-            if (category_focus_ == 0)
+            const int dir = (input.nav == Direction::down) ? 1 : -1;
+            if (!input.nav_repeat || dir != cat_hold_dir_)
             {
-                zone_ = Zone::toolbar;
-                return;
+                cat_hold_dir_ = dir;
+                cat_hold_start_ = shared_.clock;
             }
-            apply_category(category_focus_ - 1);
-            return;
-        }
-        if (input.nav == Direction::down)
-        {
-            apply_category(std::min(count - 1, category_focus_ + 1));
+            const float held = input.nav_repeat ? std::max(0.0f, shared_.clock - cat_hold_start_) : 0.0f;
+            const int step = held >= 2.5f ? 8 : held >= 1.5f ? 4 : held >= 0.6f ? 2 : 1;
+            if (dir < 0)
+            {
+                if (category_focus_ == 0 && !input.nav_repeat)
+                {
+                    zone_ = Zone::toolbar;
+                    return;
+                }
+                apply_category(std::max(0, category_focus_ - step));
+            }
+            else
+            {
+                apply_category(std::min(count - 1, category_focus_ + step));
+            }
             return;
         }
         if (input.is_pressed(Action::jump_prev))

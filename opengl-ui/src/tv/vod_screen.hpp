@@ -113,6 +113,8 @@ class VodScreen
     int category_focus_ = 0, category_top_ = 0;
     bool sidebar_focused_ = false;
     int sidebar_focus_ = 0, sidebar_top_ = 0;
+    int sidebar_hold_dir_ = 0;
+    float sidebar_hold_start_ = 0.0f;
     unsigned sidebar_revision_ = ~0u, sidebar_model_revision_ = ~0u;
     std::vector<CategoryChoice> category_choices_;
     float detail_scroll_ = 0;
