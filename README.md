@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.68`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.69`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.68` (`contentVersion: 01.000.068`) |
+| Version actuelle | `1.0.69` (`contentVersion: 01.000.069`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.69`** | **Correction des doublons et de la reprise des séries dans *Reprendre la lecture*** : déduplication fiable des épisodes de séries (par identifiant de série, préfixe de titre et profil, y compris sur les profils secondaires), priorité automatique aux vraies lignes d'épisode locales par rapport aux placeholders synchronisés depuis le cloud (fin de l'erreur *« Impossible d'ouvrir / packet sync failed »* au lancement), et nettoyage automatique des anciens placeholders lors de la synchronisation. |
 | **`1.0.68`** | **Nouvelle interface 2 panneaux sur Films & Séries** (colonne Catégories fixe à gauche avec badges de compteurs, favoris `★`, épinglage/masquage direct et grille compacte **6 × 2** de jaquettes à droite), **focus intelligent** dès l'ouverture dans les catégories (`×` pour zapper d'une catégorie à l'autre, `→` pour entrer dans les titres), **recherche globale unifiée** sur toutes les catégories et **grille Live-TV compactée en 4 × 3 (12 chaînes visibles au lieu de 6)** avec bannière *Hero* affinée et pagination `L2 / R2` ajustée. |
 | **`1.0.67`** | Suppression des doubles téléchargements en file d'attente lors d'une synchronisation déjà en cours sur la même source, et affichage du compteur de chaînes chargées en direct dans la notification *"Mise à jour en cours"*. |
 | **`1.0.66`** | Amélioration générale de la fluidité et de la réactivité, expérience de lecture 4K et séries encore plus stable, et optimisation des performances globales ainsi que de la synchronisation de votre bibliothèque. |

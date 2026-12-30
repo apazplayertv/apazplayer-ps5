@@ -815,10 +815,40 @@ int Model::apply_cloud_library_sync(const std::string &json)
             return false;
         }
         // Series synced from Windows/Android carry the series id (+ optional episode label).
+        // Avoid duplicating an existing local episode row for the same series.
+        const std::string series_key(row.id);
+        std::string existing_ep_id;
+        std::uint64_t existing_pos_us = 0, existing_dur_us = 0;
+        for (const auto &res : library_.unfinished_vod(selected_source_id_, fp))
+        {
+            const bool same_series = (!res.series.empty() && res.series == series_key) ||
+                                     (res.channel.id == series_key) ||
+                                     (!entry_name.empty() && res.channel.name == entry_name);
+            if (same_series && res.channel.id != series_key)
+            {
+                existing_ep_id = res.channel.id;
+                existing_pos_us = res.position_us;
+                existing_dur_us = res.duration_us;
+                break;
+            }
+        }
+        if (!existing_ep_id.empty())
+        {
+            // Clean up any stale cloud placeholder row (channel == series_key).
+            (void)library_.save_playback_progress(series_key, 0, 0);
+            if (existing_pos_us != pos_us || (dur_us > 0 && existing_dur_us != dur_us))
+            {
+                if (library_.save_playback_progress(existing_ep_id, pos_us, dur_us))
+                {
+                    ++applied;
+                    return true;
+                }
+            }
+            return false;
+        }
         auto snapshot = row.Copy();
         if (!entry_name.empty())
             snapshot.name = entry_name;
-        const std::string series_key(row.id);
         if (library_.remember_vod(selected_source_id_, fp, snapshot, series_key, ts) &&
             library_.save_playback_progress(snapshot.id, pos_us, dur_us))
         {

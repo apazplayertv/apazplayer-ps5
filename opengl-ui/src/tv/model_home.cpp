@@ -32,18 +32,45 @@ std::array<std::vector<Model::HomeItem>, 3> Model::home_items() const
                         std::string(item.tvg_logo)};
     };
     std::unordered_set<std::string> seen_series;
+    std::unordered_set<std::string> seen_ids;
+    std::unordered_set<std::string> seen_resume_keys;
+    const auto series_prefix = [](std::string_view title) -> std::string {
+        const auto slash = title.find(" / ");
+        if (slash != std::string_view::npos && slash > 0)
+            return std::string(title.substr(0, slash));
+        const auto dash = title.find(" — ");
+        if (dash != std::string_view::npos && dash > 0)
+            return std::string(title.substr(0, dash));
+        return {};
+    };
     const bool is_principal = (active_profile_id_.empty() || active_profile_id_ == "principal");
     if (!is_principal)
     {
         for (const auto &item : profile_resumes_)
+        {
+            if (!item.id.empty() && !seen_ids.insert(item.id).second)
+                continue;
+            const std::string sp = series_prefix(item.title);
+            if (!sp.empty() && !seen_resume_keys.insert(sp).second)
+                continue;
             rows[0].push_back(item);
+        }
     }
     if (is_principal)
-    for (const auto &item : library_.unfinished_vod(selected_source_id_, source_id(active_source_)))
-        if (home_vod_allowed(item))
-        {
+    {
+        const auto unfinished = library_.unfinished_vod(selected_source_id_, source_id(active_source_));
+        auto push_resume = [&](const ResumeItem &item) {
+            if (!home_vod_allowed(item))
+                return;
+            if (!item.channel.id.empty() && !seen_ids.insert(item.channel.id).second)
+                return;
             if (!item.series.empty() && !seen_series.insert(item.series).second)
-                continue;
+                return;
+            const std::string sp = series_prefix(item.channel.name);
+            if (!sp.empty() && !seen_resume_keys.insert(sp).second)
+                return;
+            if (!item.channel.name.empty() && !seen_resume_keys.insert(item.channel.name).second)
+                return;
             std::string logo = item.channel.tvg_logo;
             if (logo.empty() && !item.series.empty())
             {
@@ -73,7 +100,16 @@ std::array<std::vector<Model::HomeItem>, 3> Model::home_items() const
             }
             rows[0].push_back({item.channel.id, item.channel.name, item.channel.group_title,
                                std::move(logo), true, item.position_us, item.duration_us});
-        }
+        };
+        // Pass 1: real playable rows (movies and episode rows where channel.id != series).
+        for (const auto &item : unfinished)
+            if (item.series.empty() || item.channel.id != item.series)
+                push_resume(item);
+        // Pass 2: cloud-synced series placeholder rows (channel.id == series) only if no real episode exists.
+        for (const auto &item : unfinished)
+            if (!item.series.empty() && item.channel.id == item.series)
+                push_resume(item);
+    }
     const auto last = library_.last_channel();
     const auto at = catalog_.Find(last.second);
     if (last.first == selected_source_id_ && at != iptv::Catalog::npos && channel_visible(at))
