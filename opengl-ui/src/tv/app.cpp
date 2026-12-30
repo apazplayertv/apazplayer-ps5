@@ -1814,7 +1814,6 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
                     if (!rec.note.empty())
                         body += " — « " + rec.note + " »";
                     announcements_.push(ui::StatusKind::info, header, body, 10.0f);
-                    platform::license_mark_friend_rec(rec.id, "seen");
                     break;
                 }
             }
