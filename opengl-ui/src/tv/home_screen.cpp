@@ -50,8 +50,19 @@ void tile(ui::Canvas &canvas,const Shared &shared,const Model::HomeItem &item,Re
 {
     auto &draw=canvas.list;
     const bool is_live=(item.cinema_kind==2)||(!item.on_demand&&item.duration_us==0&&item.cinema_kind<0);
-    if(is_live)contain_logo(draw,box,shared.images.find(item.logo));
-    else cover(draw,box,shared.images.find(item.logo));
+    const auto img=shared.images.find(item.logo);
+    if(is_live)contain_logo(draw,box,img);
+    else if(img.id&&img.width>0&&img.height>0)cover(draw,box,img);
+    else
+    {
+        const auto colors=art_colors(item.title);
+        draw.bordered_rect(box,10,tone::panel_lit,1,shared.theme.outline);
+        draw.gradient_rect({box.x+2,box.y+2,box.w-4,box.h-4},8,colors.top.with_alpha(.78f),colors.bottom.with_alpha(.90f));
+        iptv::Channel named;named.name=item.title;
+        const auto initials=monogram(named);
+        const auto &mface=face_for(canvas.fonts,canvas.fonts.display,initials);
+        ui::text(draw,mface,readable(mface,initials),box.cx(),box.cy()+16,44,kWhite.with_alpha(.92f),gfx::Align::center);
+    }
 
     if(focused)
     {
@@ -99,6 +110,19 @@ void HomeScreen::refresh_saved_grid()
         saved_grid_.insert(saved_grid_.end(),saved_[kind].begin(),saved_[kind].end());
     saved_focus_=std::clamp(saved_focus_,-1,std::max(-1,int(saved_grid_.size())-1));
 }
+void HomeScreen::set_friends(std::vector<FriendPeer> friends)
+{
+    friends_ = std::move(friends);
+    if (friends_.empty()) friend_picker_open_ = false;
+    friends_dirty_ = true;
+}
+
+void HomeScreen::set_friend_recommendations(std::vector<FriendRecommendation> recs)
+{
+    friend_recs_ = std::move(recs);
+    friends_dirty_ = true;
+}
+
 void HomeScreen::update()
 {
     auto &model=shared_.model;
@@ -110,7 +134,8 @@ void HomeScreen::update()
     {requested_details_=featured_[hero_].id;model.request_cinema_details(featured_[hero_]);}
 
     const auto day=platform::unix_time()/86400;
-    if(revision_==model.revision()&&cinema_revision_==model.search_revision()&&day_==day&&source_==model.selected_source_id())return;
+    if(!friends_dirty_&&revision_==model.revision()&&cinema_revision_==model.search_revision()&&day_==day&&source_==model.selected_source_id())return;
+    friends_dirty_=false;
     const std::string previous=featured_.empty()?"":featured_[hero_].id;
     const bool source_changed=source_!=model.selected_source_id();
     revision_=model.revision();cinema_revision_=model.search_revision();day_=day;source_=model.selected_source_id();
@@ -129,6 +154,71 @@ void HomeScreen::update()
     shelves_.clear();auto resumes=model.home_items()[0];
     std::erase_if(resumes,[](const auto &item){return !item.on_demand;});
     if(!resumes.empty())shelves_.push_back({tr("Reprendre la lecture"),std::move(resumes),-1});
+    if(!friend_recs_.empty())
+    {
+        auto norm_title = [](std::string s) {
+            std::string out;
+            out.reserve(s.size());
+            for (unsigned char ch : s) {
+                if (ch >= 'A' && ch <= 'Z') out.push_back(char(ch - 'A' + 'a'));
+                else if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) out.push_back(char(ch));
+                else out.push_back(' ');
+            }
+            const char *noise[] = {"4k ", "8k ", "uhd ", "fhd ", "hd ", "top ", "nf ", "fr ", "en ", "de ", "es ", "ar ", "vf ", "vostfr ", "amz ", "d+ ", "vip "};
+            for (int pass = 0; pass < 3; ++pass) {
+                while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+                for (const char *n : noise) {
+                    const std::size_t len = std::strlen(n);
+                    if (out.rfind(n, 0) == 0) { out.erase(0, len); break; }
+                }
+            }
+            std::string compact;
+            for (char c : out) {
+                if (c == ' ' && (compact.empty() || compact.back() == ' ')) continue;
+                compact.push_back(c);
+            }
+            while (!compact.empty() && compact.back() == ' ') compact.pop_back();
+            return compact;
+        };
+        auto find_local_poster = [&](const std::string &title) -> std::string {
+            const std::string q = norm_title(title);
+            if (q.size() < 2) return {};
+            auto scan_vec = [&](const std::vector<Model::HomeItem> &vec) -> std::string {
+                for (const auto &cand : vec)
+                {
+                    if (cand.logo.empty()) continue;
+                    const std::string ct = norm_title(cand.title);
+                    if (ct == q || ct.find(q) != std::string::npos || q.find(ct) != std::string::npos)
+                        return cand.logo;
+                }
+                return {};
+            };
+            if (auto p = scan_vec(recent_movies); !p.empty()) return p;
+            if (auto p = scan_vec(resumes); !p.empty()) return p;
+            if (auto p = scan_vec(discoveries[0]); !p.empty()) return p;
+            if (auto p = scan_vec(discoveries[1]); !p.empty()) return p;
+            if (auto p = scan_vec(saved_[0]); !p.empty()) return p;
+            if (auto p = scan_vec(saved_[1]); !p.empty()) return p;
+            return {};
+        };
+        std::vector<Model::HomeItem> recs_items;
+        recs_items.reserve(friend_recs_.size());
+        for(const auto &r:friend_recs_)
+        {
+            Model::HomeItem it;
+            it.id="friend:"+r.id;
+            it.title=r.title;
+            it.detail=r.from_name.empty()?tr("Recommandé par un ami"):(tr("De ")+r.from_name);
+            if(!r.note.empty())it.detail+=" — "+r.note;
+            it.logo=r.poster_url.empty()?find_local_poster(r.title):r.poster_url;
+            it.year=r.year;
+            it.plot=r.note;
+            it.on_demand=true;
+            it.cinema_kind=6;
+            recs_items.push_back(std::move(it));
+        }
+        shelves_.push_back({tr("Recommandations d’amis"),std::move(recs_items),6});
+    }
     if(!recent_movies.empty())shelves_.push_back({tr("Nouveautés"),std::move(recent_movies),0});
     if(!recent_live.empty())shelves_.push_back({tr("Chaînes récemment regardées"),std::move(recent_live),2});
     if(!discoveries[0].empty())shelves_.push_back({tr("Des films pour votre soirée"),std::move(discoveries[0]),0});
@@ -153,7 +243,7 @@ void HomeScreen::update()
         top_[i]=std::clamp(top_[i],std::max(0,focus_[i]-visible+1),focus_[i]);
     }
     row_=source_changed?-1:std::clamp(row_,-1,int(shelves_.size())-1);
-    if(source_changed){details_open_=false;saved_focus_=-1;}
+    if(source_changed){details_open_=false;friend_picker_open_=false;saved_focus_=-1;}
     refresh_saved_grid();
 }
 const Model::HomeItem *HomeScreen::selected() const
@@ -179,9 +269,36 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
     if(input.nav!=Direction::none||input.pressed){last_interaction_=shared_.clock;carousel_at_=shared_.clock;}
     if(details_open_)
     {
+        if(friend_picker_open_)
+        {
+            if(input.is_pressed(Action::back)){friend_picker_open_=false;return;}
+            if(!friends_.empty() && (input.nav==Direction::up||input.nav==Direction::down))
+            {
+                friend_picker_focus_=std::clamp(friend_picker_focus_+(input.nav==Direction::up?-1:1),0,int(friends_.size())-1);
+                feedback.play(audio::Cue::focus);
+                return;
+            }
+            if(!friends_.empty() && input.is_pressed(Action::confirm))
+            {
+                const auto &f = friends_[friend_picker_focus_];
+                platform::license_send_friend_rec(
+                    f.account_id,
+                    detail_item_.cinema_kind==1?"series":"movie",
+                    detail_item_.title,
+                    detail_item_.year,
+                    detail_item_.logo,
+                    "");
+                shared_.toasts.push(ui::StatusKind::info,tr("Recommandation envoyée !"),f.display_name,5.0f);
+                feedback.play(audio::Cue::select);
+                friend_picker_open_=false;
+                return;
+            }
+            return;
+        }
         const bool is_resume = detail_item_.cinema_kind < 0 && detail_item_.on_demand;
         const bool can_fav = detail_item_.cinema_kind >= 0 && detail_item_.cinema_kind <= 2;
-        const int max_action = is_resume ? 2 : (can_fav ? 1 : 0);
+        const bool can_rec = !friends_.empty() && (detail_item_.cinema_kind==0 || detail_item_.cinema_kind==1 || (detail_item_.cinema_kind<0 && detail_item_.on_demand));
+        const int max_action = is_resume ? (can_rec ? 3 : 2) : ((can_fav ? 1 : 0) + (can_rec ? 1 : 0));
         if(input.is_pressed(Action::back)){details_open_=false;return;}
         if(max_action > 0 && (input.nav==Direction::left||input.nav==Direction::right))
         {
@@ -222,6 +339,12 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
                 if(ok)shared_.toasts.push(ui::StatusKind::info,added?tr("Ajouté à Ma liste."):tr("Retiré de Ma liste."));
                 feedback.play(ok?audio::Cue::select:audio::Cue::error);
                 update();
+            }
+            else if(can_rec && ((is_resume && detail_action_==3) || (!is_resume && detail_action_==(can_fav?2:1))))
+            {
+                friend_picker_focus_=0;
+                friend_picker_open_=true;
+                feedback.play(audio::Cue::select);
             }
             else
             {
@@ -264,7 +387,7 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
             if(featured_.empty()){library_requested_=true;library_kind_=0;return;}
             if(hero_action_==0)activate(featured_[hero_],feedback);
             else if(hero_action_==1){shared_.model.toggle_cinema_favorite(featured_[hero_]);update();}
-            else{detail_item_=shared_.model.describe_cinema(featured_[hero_]);detail_action_=0;details_open_=true;shared_.model.request_cinema_details(detail_item_);}
+            else{detail_item_=shared_.model.describe_cinema(featured_[hero_]);detail_action_=0;friend_picker_open_=false;details_open_=true;shared_.model.request_cinema_details(detail_item_);}
         }
     }
     else
@@ -277,10 +400,18 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
         if(input.is_pressed(Action::confirm))
         {
             const auto &picked=shelves_[row_].items[at];
-            if(picked.cinema_kind==0 || (picked.cinema_kind<0 && picked.on_demand))
+            if(picked.cinema_kind==6)
+            {
+                search_requested_=picked.title;
+                if(picked.id.rfind("friend:",0)==0)
+                    platform::license_mark_friend_rec(picked.id.substr(7),"seen");
+                feedback.play(audio::Cue::select);
+            }
+            else if(picked.cinema_kind==0 || (picked.cinema_kind<0 && picked.on_demand))
             {
                 detail_item_=shared_.model.describe_cinema(picked);
                 detail_action_=0;
+                friend_picker_open_=false;
                 details_open_=true;
                 shared_.model.request_cinema_details(detail_item_);
                 feedback.play(audio::Cue::select);
@@ -289,7 +420,21 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
         }
         if(input.is_pressed(Action::west))
         {
-            if(shelves_[row_].kind<0 && shelves_[row_].items[at].on_demand)
+            if(shelves_[row_].items[at].cinema_kind==6)
+            {
+                const auto &picked=shelves_[row_].items[at];
+                if(picked.id.rfind("friend:",0)==0)
+                {
+                    const std::string rec_id=picked.id.substr(7);
+                    platform::license_mark_friend_rec(rec_id,"dismissed");
+                    std::erase_if(friend_recs_,[&](const auto &r){return r.id==rec_id;});
+                    friends_dirty_=true;
+                }
+                shared_.toasts.push(ui::StatusKind::info,tr("Recommandation masquée."));
+                feedback.play(audio::Cue::select);
+                update();
+            }
+            else if(shelves_[row_].kind<0 && shelves_[row_].items[at].on_demand)
             {
                 shared_.model.remove_home_resume(shelves_[row_].items[at].id);
                 shared_.toasts.push(ui::StatusKind::info,tr("Retiré de Reprendre la lecture."));
@@ -309,6 +454,7 @@ void HomeScreen::handle(const InputFrame &input,ui::Feedback &feedback)
         {
             detail_item_=shared_.model.describe_cinema(shelves_[row_].items[at]);
             detail_action_=0;
+            friend_picker_open_=false;
             details_open_=true;
             shared_.model.request_cinema_details(detail_item_);
         }
@@ -336,6 +482,7 @@ void HomeScreen::handle_saved(const InputFrame &input,ui::Feedback &feedback)
         {
             detail_item_=shared_.model.describe_cinema(item);
             detail_action_=0;
+            friend_picker_open_=false;
             details_open_=true;
             shared_.model.request_cinema_details(detail_item_);
             feedback.play(audio::Cue::select);
@@ -350,7 +497,7 @@ void HomeScreen::handle_saved(const InputFrame &input,ui::Feedback &feedback)
         feedback.play(ok?audio::Cue::select:audio::Cue::error);
         update();
     }
-    if(input.is_pressed(Action::touch)){detail_item_=shared_.model.describe_cinema(item);detail_action_=0;details_open_=true;shared_.model.request_cinema_details(detail_item_);}
+    if(input.is_pressed(Action::touch)){detail_item_=shared_.model.describe_cinema(item);detail_action_=0;friend_picker_open_=false;details_open_=true;shared_.model.request_cinema_details(detail_item_);}
 }
 std::vector<std::string> HomeScreen::image_urls() const
 {
@@ -410,10 +557,11 @@ void HomeScreen::details(ui::Canvas &canvas) const
     }
     const bool is_resume = detail_item_.cinema_kind < 0 && detail_item_.on_demand;
     const bool can_fav = detail_item_.cinema_kind >= 0 && detail_item_.cinema_kind <= 2;
+    const bool can_rec = !friends_.empty() && (detail_item_.cinema_kind==0 || detail_item_.cinema_kind==1 || (detail_item_.cinema_kind<0 && detail_item_.on_demand));
     if(is_resume)
     {
         const char *labels[3] = {tr("▶  Reprendre"), tr("↺  Recommencer"), tr("×  Retirer")};
-        const float widths[3] = {225.f, 245.f, 185.f};
+        const float widths[3] = {205.f, 225.f, 165.f};
         float bx = 680.f;
         for(int i=0;i<3;++i)
         {
@@ -421,28 +569,71 @@ void HomeScreen::details(ui::Canvas &canvas) const
             const bool active = detail_action_ == i;
             draw.rounded_rect(btn, 10, active ? tone::accent : tone::panel_lit);
             if(active) draw.bordered_rect(btn.inset(-4), 13, kClear, 2, kWhite);
-            ui::text(draw, fonts.semibold, labels[i], btn.cx(), btn.y+36, 21,
+            ui::text(draw, fonts.semibold, labels[i], btn.cx(), btn.y+36, 20,
                      active ? tone::ink : shared_.theme.text, gfx::Align::center);
-            bx += widths[i] + 14.f;
+            bx += widths[i] + 12.f;
         }
-        ui::text(draw,fonts.regular,tr("Rond · Fermer"),1580,835,19,shared_.theme.text_muted,gfx::Align::right);
+        if(can_rec)
+        {
+            const Rect rec_btn{bx, 798, 225.f, 56};
+            const bool rec_active = detail_action_ == 3;
+            draw.rounded_rect(rec_btn, 10, rec_active ? tone::accent : tone::panel_lit);
+            if(rec_active) draw.bordered_rect(rec_btn.inset(-4), 13, kClear, 2, kWhite);
+            ui::text(draw, fonts.semibold, tr("★  Recommander"), rec_btn.cx(), rec_btn.y+36, 20,
+                     rec_active ? tone::ink : shared_.theme.text, gfx::Align::center);
+        }
+        ui::text(draw,fonts.regular,tr("Rond · Fermer"),cover_box.cx(),835,19,shared_.theme.text_muted,gfx::Align::center);
     }
     else
     {
-        const Rect play_btn{680,798,245,56};
-        const bool play_active = detail_action_==0 || !can_fav;
+        const Rect play_btn{680,798,235,56};
+        const bool play_active = detail_action_==0 || (!can_fav && !can_rec);
         draw.rounded_rect(play_btn,10,play_active?tone::accent:tone::panel_lit);
         if(play_active) draw.bordered_rect(play_btn.inset(-4),13,kClear,2,kWhite);
-        ui::text(draw,fonts.semibold,detail_item_.cinema_kind==1?tr("▶  Voir épisodes"):tr("▶  Regarder"),play_btn.cx(),play_btn.y+36,22,play_active?tone::ink:shared_.theme.text,gfx::Align::center);
+        ui::text(draw,fonts.semibold,detail_item_.cinema_kind==1?tr("▶  Voir épisodes"):tr("▶  Regarder"),play_btn.cx(),play_btn.y+36,21,play_active?tone::ink:shared_.theme.text,gfx::Align::center);
+        float next_x = play_btn.x + play_btn.w + 16;
         if(can_fav)
         {
-            const Rect fav_btn{play_btn.x+play_btn.w+18,798,270,56};
+            const Rect fav_btn{next_x,798,255,56};
             const bool fav_active = detail_action_==1;
             draw.rounded_rect(fav_btn,10,fav_active?tone::accent:tone::panel_lit);
             if(fav_active) draw.bordered_rect(fav_btn.inset(-4),13,kClear,2,kWhite);
-            ui::text(draw,fonts.semibold,is_saved(detail_item_)?tr("✓  Dans ma liste"):tr("+  Ma liste"),fav_btn.cx(),fav_btn.y+36,22,fav_active?tone::ink:shared_.theme.text,gfx::Align::center);
+            ui::text(draw,fonts.semibold,is_saved(detail_item_)?tr("✓  Dans ma liste"):tr("+  Ma liste"),fav_btn.cx(),fav_btn.y+36,21,fav_active?tone::ink:shared_.theme.text,gfx::Align::center);
+            next_x += fav_btn.w + 16;
         }
-        ui::text(draw,fonts.regular,tr("Rond · Fermer"),1580,835,20,shared_.theme.text_muted,gfx::Align::right);
+        if(can_rec)
+        {
+            const int rec_idx = can_fav ? 2 : 1;
+            const Rect rec_btn{next_x,798,250,56};
+            const bool rec_active = detail_action_==rec_idx;
+            draw.rounded_rect(rec_btn,10,rec_active?tone::accent:tone::panel_lit);
+            if(rec_active) draw.bordered_rect(rec_btn.inset(-4),13,kClear,2,kWhite);
+            ui::text(draw,fonts.semibold,tr("★  Recommander"),rec_btn.cx(),rec_btn.y+36,21,rec_active?tone::ink:shared_.theme.text,gfx::Align::center);
+        }
+        ui::text(draw,fonts.regular,tr("Rond · Fermer"),cover_box.cx(),835,19,shared_.theme.text_muted,gfx::Align::center);
+    }
+    if(friend_picker_open_ && !friends_.empty())
+    {
+        draw.rounded_rect({0,0,1920,1080},0,tone::night.with_alpha(.72f));
+        const int shown = std::min<int>(int(friends_.size()),6);
+        const float box_h = 160.f + shown * 72.f;
+        const Rect picker{660, (1080.f - box_h)*0.5f, 600, box_h};
+        draw.bordered_rect(picker,18,tone::panel,1.5f,tone::accent.with_alpha(.45f));
+        ui::text(draw,fonts.semibold,tr("Choisir un ami"),picker.x+32,picker.y+52,28,shared_.theme.text,gfx::Align::left);
+        ui::text(draw,fonts.regular,detail_item_.title,picker.x+32,picker.y+84,18,tone::accent,gfx::Align::left);
+        const int start = std::clamp(friend_picker_focus_-2,0,std::max(0,int(friends_.size())-shown));
+        for(int i=0;i<shown;++i)
+        {
+            const int idx = start + i;
+            const auto &f = friends_[idx];
+            const Rect row{picker.x+24, picker.y+108 + i*72.f, picker.w-48, 60};
+            const bool sel = idx == friend_picker_focus_;
+            draw.rounded_rect(row,12,sel?tone::accent:tone::panel_lit);
+            if(sel) draw.bordered_rect(row.inset(-3),14,kClear,2,kWhite);
+            ui::text(draw,fonts.semibold,f.display_name,row.x+20,row.y+38,22,sel?tone::ink:shared_.theme.text,gfx::Align::left);
+            ui::text(draw,fonts.regular,f.friend_code,row.x+row.w-20,row.y+38,18,sel?tone::ink.with_alpha(.75f):shared_.theme.text_muted,gfx::Align::right);
+        }
+        ui::text(draw,fonts.regular,tr("Croix · Sélectionner     Rond · Fermer"),picker.cx(),picker.y+box_h-18,17,shared_.theme.text_muted,gfx::Align::center);
     }
 }
 void HomeScreen::draw(ui::Canvas &canvas) const

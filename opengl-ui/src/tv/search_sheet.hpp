@@ -22,6 +22,7 @@ class SearchSheet
     explicit SearchSheet(Shared &shared);
 
     void open(ui::Feedback &feedback);
+    void open_with_query(const std::string &query, ui::Feedback &feedback);
     // Without a sound or an exit (the menu is closing).
     void dismiss();
     bool is_open() const

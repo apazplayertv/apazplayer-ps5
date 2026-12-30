@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.71`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.72`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.71` (`contentVersion: 01.000.071`) |
+| Version actuelle | `1.0.72` (`contentVersion: 01.000.072`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.72`** | **Nouveauté majeure — Partage & Recommandations entre amis (Share to Friend)** : recommandez vos films et séries préférés directement depuis la fiche détaillée à la manette (`★ Recommander`), recevez instantanément les coups de cœur de vos amis sur l'Accueil PS5 dans la nouvelle ligne **« Recommandations d'amis »** (avec vraie affiche du film, notification automatique, recherche pré-remplie en 1 clic et masquage via `Carré`), même entre appareils différents (**PS5, Android / Android TV, Windows & Espace Membre `/vip`**) et même avec des playlists différentes — **100 % privé, zéro URL ou identifiant fournisseur partagé**. Traductions complètes dans les **13 langues**. |
 | **`1.0.71`** | **Défilement accéléré dans la liste des catégories** : sur **TV en direct**, **Films** et **Séries**, un appui simple sur Haut/Bas reste précis (1 catégorie), tandis qu'un appui prolongé accélère progressivement le défilement (jusqu'à 8 catégories par pas) et s'arrête proprement sur la première catégorie en remontant. |
 | **`1.0.70`** | **Expérience *Reprendre la lecture* plus fluide, plus propre et plus fiable** : 1 seule carte par série sur tous les profils (déduplication intelligente), reprise instantanée sans erreur des séries synchronisées entre appareils (ouverture directe sur le bon épisode jouable), conservation et récupération automatique des affiches lors de l'enchaînement d'épisodes ou sur les titres déjà enregistrés, et nettoyage automatique en arrière-plan des anciennes entrées cloud. |
 | **`1.0.69`** | **Correction des doublons et de la reprise des séries dans *Reprendre la lecture*** : déduplication fiable des épisodes de séries (par identifiant de série, préfixe de titre et profil, y compris sur les profils secondaires), priorité automatique aux vraies lignes d'épisode locales par rapport aux placeholders synchronisés depuis le cloud (fin de l'erreur *« Impossible d'ouvrir / packet sync failed »* au lancement), et nettoyage automatique des anciens placeholders lors de la synchronisation. |

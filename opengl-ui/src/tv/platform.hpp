@@ -133,6 +133,14 @@ struct RemotePlaylist
 bool license_poll(LicenseState *state);
 bool license_take_playlists(std::vector<RemotePlaylist> *out);
 bool license_take_library_sync(std::string *out);
+bool license_take_friends_sync(std::string *out);
+void license_mark_friend_rec(const std::string &rec_id, const std::string &status);
+void license_send_friend_rec(const std::string &to_account_id,
+                             const std::string &media_type,
+                             const std::string &title,
+                             const std::string &year,
+                             const std::string &poster_url,
+                             const std::string &note);
 void license_set_active_profile(const std::string &profile_id);
 void license_set_profile_snapshot(const std::string &profile_id, const std::string &json);
 void license_queue_removed_resume(const std::string &profile_id, const std::string &key);

@@ -1370,6 +1370,8 @@ void App::handle_screen(const InputFrame &input, ui::Feedback &feedback)
         }
         if (home_.take_library_requested())
             show_tab(home_.requested_library_kind()==1 ? kSeries : kVod, true);
+        if (std::string rec_q = home_.take_search_requested(); !rec_q.empty())
+            search_.open_with_query(rec_q, feedback);
         break;
     case kFavorites:
         home_.handle_saved(input,feedback);
@@ -1716,6 +1718,106 @@ void App::step(const InputFrame &physical, float dt, ui::Feedback &feedback)
         {
             load_family_profiles_from_json(library_sync_json);
             (void)model.apply_cloud_library_sync(library_sync_json);
+        }
+        std::string friends_sync_json;
+        if (license_.usable && platform::license_take_friends_sync(&friends_sync_json))
+        {
+            static std::vector<std::string> shown_friend_recs;
+            auto extract_field = [](const std::string &src, std::size_t from, std::size_t limit, const std::string &key) -> std::string {
+                const std::string needle = "\"" + key + "\":\"";
+                const std::size_t pos = src.find(needle, from);
+                if (pos == std::string::npos || pos >= limit) return {};
+                const std::size_t val_start = pos + needle.size();
+                std::string out;
+                for (std::size_t i = val_start; i < limit && i < src.size() && out.size() < 180; ++i)
+                {
+                    if (src[i] == '\\' && i + 1 < src.size()) { out.push_back(src[++i]); continue; }
+                    if (src[i] == '"') break;
+                    out.push_back(src[i]);
+                }
+                return out;
+            };
+            const std::size_t friends_pos = friends_sync_json.find("\"friends\"");
+            if (friends_pos != std::string::npos)
+            {
+                std::vector<HomeScreen::FriendPeer> parsed_friends;
+                std::size_t farr_start = friends_sync_json.find('[', friends_pos);
+                std::size_t farr_end = (farr_start != std::string::npos)
+                                           ? friends_sync_json.find(']', farr_start)
+                                           : std::string::npos;
+                if (farr_start != std::string::npos && farr_end != std::string::npos)
+                {
+                    std::size_t scan = farr_start;
+                    for (int count = 0; count < 40; ++count)
+                    {
+                        const std::size_t obj_start = friends_sync_json.find('{', scan);
+                        if (obj_start == std::string::npos || obj_start >= farr_end) break;
+                        const std::size_t obj_end = friends_sync_json.find('}', obj_start);
+                        if (obj_end == std::string::npos || obj_end > farr_end) break;
+                        HomeScreen::FriendPeer f;
+                        f.account_id = extract_field(friends_sync_json, obj_start, obj_end, "account_id");
+                        f.display_name = extract_field(friends_sync_json, obj_start, obj_end, "display_name");
+                        f.friend_code = extract_field(friends_sync_json, obj_start, obj_end, "friend_code");
+                        scan = obj_end + 1;
+                        if (f.account_id.empty()) continue;
+                        if (f.display_name.empty()) f.display_name = "Apaz";
+                        parsed_friends.push_back(std::move(f));
+                    }
+                }
+                home_.set_friends(std::move(parsed_friends));
+            }
+            const std::size_t arr_pos = friends_sync_json.find("\"received_recommendations\"");
+            if (arr_pos != std::string::npos)
+            {
+                std::vector<HomeScreen::FriendRecommendation> parsed_recs;
+                std::size_t arr_start = friends_sync_json.find('[', arr_pos);
+                std::size_t arr_end = (arr_start != std::string::npos)
+                                          ? friends_sync_json.find(']', arr_start)
+                                          : std::string::npos;
+                if (arr_start != std::string::npos && arr_end != std::string::npos)
+                {
+                    std::size_t scan = arr_start;
+                    for (int count = 0; count < 20; ++count)
+                    {
+                        const std::size_t obj_start = friends_sync_json.find('{', scan);
+                        if (obj_start == std::string::npos || obj_start >= arr_end) break;
+                        const std::size_t obj_end = friends_sync_json.find('}', obj_start);
+                        if (obj_end == std::string::npos || obj_end > arr_end) break;
+                        HomeScreen::FriendRecommendation rec;
+                        rec.id = extract_field(friends_sync_json, obj_start, obj_end, "id");
+                        rec.title = extract_field(friends_sync_json, obj_start, obj_end, "title");
+                        rec.media_type = extract_field(friends_sync_json, obj_start, obj_end, "media_type");
+                        rec.from_name = extract_field(friends_sync_json, obj_start, obj_end, "from_name");
+                        rec.note = extract_field(friends_sync_json, obj_start, obj_end, "note");
+                        rec.poster_url = extract_field(friends_sync_json, obj_start, obj_end, "poster_url");
+                        rec.status = extract_field(friends_sync_json, obj_start, obj_end, "status");
+                        scan = obj_end + 1;
+                        if (rec.id.empty() || rec.title.empty() || rec.status == "dismissed") continue;
+                        parsed_recs.push_back(std::move(rec));
+                    }
+                }
+                home_.set_friend_recommendations(parsed_recs);
+
+                for (const auto &rec : parsed_recs)
+                {
+                    if (rec.status != "new") continue;
+                    bool already = false;
+                    for (const auto &seen : shown_friend_recs)
+                        if (seen == rec.id) { already = true; break; }
+                    if (already) continue;
+                    shown_friend_recs.push_back(rec.id);
+                    if (shown_friend_recs.size() > 64)
+                        shown_friend_recs.erase(shown_friend_recs.begin());
+                    const std::string header = (rec.from_name.empty() ? std::string("Ami") : rec.from_name) +
+                                               " " + tr("te recommande");
+                    std::string body = rec.title;
+                    if (!rec.note.empty())
+                        body += " — « " + rec.note + " »";
+                    announcements_.push(ui::StatusKind::info, header, body, 10.0f);
+                    platform::license_mark_friend_rec(rec.id, "seen");
+                    break;
+                }
+            }
         }
     }
 

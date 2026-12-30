@@ -36,9 +36,10 @@ constexpr const char *kPanelHandshakeUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/device/heartbeat";
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
+constexpr const char *kPanelFriendsUrl = "https://panel.apazplayer.com/api/v1/device/friends";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.71";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.71 PS5";
+constexpr const char *kAppVersion = "1.0.72";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.72 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -59,6 +60,13 @@ ptv::platform::NetworkState g_network_state;
 std::vector<ptv::platform::RemotePlaylist> g_pending_playlists;
 std::string g_pending_library_sync;
 std::string g_pending_library_profile;
+std::string g_pending_friends_sync;
+std::vector<std::pair<std::string, std::string>> g_pending_friend_rec_marks;
+struct PendingFriendRecSend
+{
+    std::string to_account_id, media_type, title, year, poster_url, note;
+};
+std::vector<PendingFriendRecSend> g_pending_friend_rec_sends;
 std::string g_active_profile_id = "principal";
 std::string g_pending_profile_snapshot;
 std::string g_pending_profile_snapshot_id;
@@ -111,15 +119,18 @@ void record_network_sample(CURL *easy, CURLcode rc, long http_code)
 }
 bool g_playlists_ready = false;
 bool g_library_sync_ready = false;
+bool g_friends_sync_ready = false;
 bool g_started = false;
 bool g_worker_busy = false;
 bool g_heartbeat_started = false;
 bool g_force_heartbeat = false;
 std::int64_t g_last_heartbeat_at = 0;
 std::int64_t g_last_library_sync_at = 0;
+std::int64_t g_last_friends_sync_at = 0;
 constexpr std::int64_t kHeartbeatMinIntervalSec = 10;
 constexpr std::int64_t kHeartbeatPeriodicSec = 60;
 constexpr std::int64_t kLibrarySyncIntervalSec = 20;
+constexpr std::int64_t kFriendsSyncIntervalSec = 60;
 std::string g_next_reason = "startup";
 std::string g_device_token;
 std::string g_live_state = "browsing";
@@ -1535,6 +1546,129 @@ void sync_library_with_panel(const std::string &token)
     }
 }
 
+void sync_friends_with_panel(const std::string &token)
+{
+    if (token.empty())
+        return;
+
+    std::vector<std::pair<std::string, std::string>> marks;
+    std::vector<PendingFriendRecSend> sends;
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        marks.swap(g_pending_friend_rec_marks);
+        sends.swap(g_pending_friend_rec_sends);
+    }
+
+    for (const auto &s : sends)
+    {
+        if (s.to_account_id.empty() || s.title.empty())
+            continue;
+        CURL *easy = curl_easy_init();
+        if (!easy)
+            continue;
+        console_curl_setup(easy);
+        struct curl_slist *headers = nullptr;
+        const std::string auth = std::string("Authorization: Bearer ") + token;
+        headers = curl_slist_append(headers, "Content-Type: application/json");
+        headers = curl_slist_append(headers, "Accept: application/json");
+        headers = curl_slist_append(headers, auth.c_str());
+        std::string body = std::string("{\"to_account_id\":\"") + json_escape_small(s.to_account_id, 64) +
+                           "\",\"media_type\":\"" + (s.media_type == "series" ? "series" : "movie") +
+                           "\",\"title\":\"" + json_escape_small(s.title, 180) + "\"";
+        if (s.year.size() == 4)
+            body += ",\"year\":" + s.year;
+        std::string safe_poster = s.poster_url;
+        if (safe_poster.rfind("http://image.tmdb.org/t/p/", 0) == 0)
+            safe_poster.replace(0, 7, "https://");
+        if (safe_poster.rfind("https://image.tmdb.org/t/p/", 0) == 0 && safe_poster.size() <= 500)
+            body += ",\"poster_url\":\"" + json_escape_small(safe_poster, 500) + "\"";
+        if (!s.note.empty())
+            body += ",\"note\":\"" + json_escape_small(s.note, 200) + "\"";
+        body += "}";
+        std::string discard;
+        curl_easy_setopt(easy, CURLOPT_URL, kPanelFriendsUrl);
+        curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
+        curl_easy_setopt(easy, CURLOPT_POST, 1L);
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDS, body.c_str());
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+        curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
+        curl_easy_setopt(easy, CURLOPT_TIMEOUT, 10L);
+        curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 8L);
+        curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
+        curl_easy_setopt(easy, CURLOPT_WRITEDATA, &discard);
+        (void)curl_easy_perform(easy);
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(easy);
+    }
+
+    for (const auto &entry : marks)
+    {
+        if (entry.first.empty() || entry.second.empty())
+            continue;
+        CURL *easy = curl_easy_init();
+        if (!easy)
+            continue;
+        console_curl_setup(easy);
+        struct curl_slist *headers = nullptr;
+        const std::string auth = std::string("Authorization: Bearer ") + token;
+        headers = curl_slist_append(headers, "Content-Type: application/json");
+        headers = curl_slist_append(headers, "Accept: application/json");
+        headers = curl_slist_append(headers, auth.c_str());
+        const std::string body = std::string("{\"id\":\"") + json_escape_small(entry.first, 64) +
+                                 "\",\"status\":\"" + json_escape_small(entry.second, 16) + "\"}";
+        std::string discard;
+        curl_easy_setopt(easy, CURLOPT_URL, kPanelFriendsUrl);
+        curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
+        curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, "PATCH");
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDS, body.c_str());
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+        curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
+        curl_easy_setopt(easy, CURLOPT_TIMEOUT, 10L);
+        curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 8L);
+        curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
+        curl_easy_setopt(easy, CURLOPT_WRITEDATA, &discard);
+        (void)curl_easy_perform(easy);
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(easy);
+    }
+
+    CURL *easy = curl_easy_init();
+    if (!easy)
+        return;
+
+    console_curl_setup(easy);
+    struct curl_slist *headers = nullptr;
+    const std::string auth = std::string("Authorization: Bearer ") + token;
+    headers = curl_slist_append(headers, "Accept: application/json");
+    headers = curl_slist_append(headers, auth.c_str());
+    std::string response;
+    curl_easy_setopt(easy, CURLOPT_URL, kPanelFriendsUrl);
+    curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
+    curl_easy_setopt(easy, CURLOPT_TIMEOUT, 10L);
+    curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 8L);
+    curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
+    curl_easy_setopt(easy, CURLOPT_WRITEDATA, &response);
+    const CURLcode rc = curl_easy_perform(easy);
+    long http_code = 0;
+    if (rc == CURLE_OK)
+        curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &http_code);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(easy);
+
+    if (rc == CURLE_OK && http_code >= 200 && http_code < 300 &&
+        !response.empty() && response.size() <= 131072u &&
+        response.find("\"received_recommendations\"") != std::string::npos)
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        g_pending_friends_sync = std::move(response);
+        g_friends_sync_ready = true;
+    }
+}
+
 void *heartbeat_worker(void *)
 {
     // Wait briefly so the initial startup handshake obtains a device_token.
@@ -1640,6 +1774,22 @@ void *heartbeat_worker(void *)
             // Sync library immediately on first tick (after 8s), on profile switch, and every 20s thereafter.
             if (want_sync)
                 sync_library_with_panel(token);
+
+            bool want_friends = false;
+            {
+                const std::lock_guard<std::mutex> guard(g_lock);
+                const bool friends_elapsed =
+                    (g_last_friends_sync_at == 0) ||
+                    (now_sec < g_last_friends_sync_at) ||
+                    (now_sec - g_last_friends_sync_at >= kFriendsSyncIntervalSec);
+                if (friends_elapsed || !g_pending_friend_rec_marks.empty() || !g_pending_friend_rec_sends.empty())
+                {
+                    want_friends = true;
+                    g_last_friends_sync_at = now_sec;
+                }
+            }
+            if (want_friends)
+                sync_friends_with_panel(token);
         }
         for (int s = 0; s < 20; ++s)
         {
@@ -1847,6 +1997,41 @@ bool license_take_library_sync(std::string *out)
     g_pending_library_profile.clear();
     g_library_sync_ready = false;
     return true;
+}
+
+bool license_take_friends_sync(std::string *out)
+{
+    const std::lock_guard<std::mutex> guard(g_lock);
+    if (!g_friends_sync_ready)
+        return false;
+    if (out)
+        *out = std::move(g_pending_friends_sync);
+    g_pending_friends_sync.clear();
+    g_friends_sync_ready = false;
+    return true;
+}
+
+void license_mark_friend_rec(const std::string &rec_id, const std::string &status)
+{
+    if (rec_id.empty() || status.empty())
+        return;
+    const std::lock_guard<std::mutex> guard(g_lock);
+    if (g_pending_friend_rec_marks.size() < 24)
+        g_pending_friend_rec_marks.emplace_back(rec_id, status);
+}
+
+void license_send_friend_rec(const std::string &to_account_id,
+                             const std::string &media_type,
+                             const std::string &title,
+                             const std::string &year,
+                             const std::string &poster_url,
+                             const std::string &note)
+{
+    if (to_account_id.empty() || title.empty())
+        return;
+    const std::lock_guard<std::mutex> guard(g_lock);
+    if (g_pending_friend_rec_sends.size() < 12)
+        g_pending_friend_rec_sends.push_back({to_account_id, media_type, title, year, poster_url, note});
 }
 
 void license_refresh()

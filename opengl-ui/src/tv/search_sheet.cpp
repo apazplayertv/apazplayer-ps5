@@ -172,6 +172,19 @@ void SearchSheet::open(ui::Feedback &feedback)
     sheet_.open(feedback);
 }
 
+void SearchSheet::open_with_query(const std::string &query, ui::Feedback &feedback)
+{
+    shared_.model.begin_search();
+    shared_.model.set_query(query);
+    sync();
+    sync_results();
+    zone_ = results_.empty() ? Zone::field : Zone::results;
+    result_focus_ = 0;
+    result_top_ = 0;
+    count_.snap(static_cast<float>(shared_.model.visible_count()));
+    sheet_.open(feedback);
+}
+
 void SearchSheet::dismiss()
 {
     shared_.model.end_search();
