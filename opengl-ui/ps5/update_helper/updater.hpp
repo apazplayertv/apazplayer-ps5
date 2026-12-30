@@ -34,6 +34,8 @@ struct Environment
     std::function<void(unsigned milliseconds)> sleep;
     std::function<void(const std::string &message)> notify;
     std::function<void(const std::string &line)> log;
+    // Optional best-effort relaunch after files have been replaced.
+    std::function<void(const std::string &title)> relaunch;
     // How long the app may take to close after "apply".
     unsigned exit_wait_ms = 120000;
     // Left alone for this long after the app is gone, before its files are touched.

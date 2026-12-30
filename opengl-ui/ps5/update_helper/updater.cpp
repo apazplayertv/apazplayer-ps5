@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <dirent.h>
@@ -660,13 +661,48 @@ int run(const Environment &environment, const Io &io)
         session.sleep(50);
     }
     session.say("applying\n");
+    session.log("applying requested; waiting for app to close");
 
-    // Only a closed app is touched. Unknown counts as running.
+    int app_pid = 0;
+    // Only a closed app is touched. Prefer checking the real app PID (like Stremio's updater)
+    // because /mnt/sandbox/<TITLEID>_000 can linger after exit on some PS5 setups.
     unsigned waited = 0;
-    while (title_running(environment.sandboxes, title) != 0)
+    for (;;)
     {
+        if (app_pid <= 1)
+        {
+            if (FILE *pid_file = std::fopen("/data/apazplayer-update.pid", "r"))
+            {
+                if (std::fscanf(pid_file, "%d", &app_pid) != 1 || app_pid <= 1)
+                    app_pid = 0;
+                std::fclose(pid_file);
+                if (app_pid > 1)
+                    session.log("tracking app pid=" + std::to_string(app_pid));
+            }
+        }
+        int running = -1;
+        if (app_pid > 1)
+        {
+            errno = 0;
+            const int rc = kill(static_cast<pid_t>(app_pid), 0);
+            if (rc != 0 && errno == ESRCH)
+                running = 0;
+            else
+                running = 1;
+        }
+        else
+        {
+            running = title_running(environment.sandboxes, title);
+        }
+        if (running == 0)
+            break;
+        if (waited == 0 || waited % 5000 == 0)
+            session.log("still waiting for close: pid=" + std::to_string(app_pid) +
+                        " running=" + std::to_string(running) +
+                        " waited_ms=" + std::to_string(waited));
         if (waited >= environment.exit_wait_ms)
         {
+            (void)unlink("/data/apazplayer-update.pid");
             clean();
             session.log("the app did not close; nothing was changed");
             if (environment.notify)
@@ -676,21 +712,31 @@ int run(const Environment &environment, const Io &io)
         session.sleep(250);
         waited += 250;
     }
-    session.sleep(environment.settle_ms);
+    (void)unlink("/data/apazplayer-update.pid");
+    session.log("app closed after " + std::to_string(waited) + " ms; settling and swapping " +
+                target);
+    session.sleep(2000);
 
     if (!swap_entries(target, staged, work + "/backup"))
     {
+        const int err = errno;
         clean();
-        session.log("the files could not be replaced; the app is as it was");
+        const std::string msg = "swap failed target=" + target + " errno=" + std::to_string(err);
+        session.log(msg);
         if (environment.notify)
-            environment.notify(name + " wasn't updated: its files couldn't be replaced.");
+            environment.notify(name + " swap failed (" + std::to_string(err) + ") in " + target);
         return 1;
     }
     refresh_registered(environment, title, target);
     clean();
     session.log("updated " + title + " to " + available);
     if (environment.notify)
-        environment.notify(name + " was updated to " + label + ". Open it again.");
+        environment.notify(name + " was updated to " + label + ". Relaunching...");
+    if (environment.relaunch)
+    {
+        session.sleep(1500);
+        environment.relaunch(title);
+    }
     return 0;
 }
 } // namespace self_update

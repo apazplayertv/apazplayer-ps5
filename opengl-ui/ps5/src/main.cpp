@@ -42,6 +42,7 @@
 #include "tv_storage.hpp"
 #include "tv_tuning.h"
 #include "tv_update.hpp"
+#include <unistd.h>
 #include "tv_license.hpp"
 #include "tv_trakt.hpp"
 #include "tv/platform.hpp"
@@ -842,6 +843,12 @@ bool run_menu(ptv::Model &model, ptv::Settings *settings, const LastPlayback &la
                 // process to end: the app closes the way the system would
                 // close it, and its files are replaced behind it.
                 say("[TV] closing: the update is staged");
+                if (FILE *pid_file = std::fopen("/data/apazplayer-update.pid", "w"))
+                {
+                    std::fprintf(pid_file, "%d\n", static_cast<int>(getpid()));
+                    std::fflush(pid_file);
+                    std::fclose(pid_file);
+                }
                 script.closing("the update is staged");
                 app.stop_preview();
                 model.close();

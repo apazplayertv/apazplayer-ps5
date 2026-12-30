@@ -812,3 +812,8 @@
 {"Wait for downloads to finish and unlock parental controls.", {"انتظر انتهاء التنزيلات وافتح الرقابة الأبوية.", "יש להמתין לסיום ההורדות ולבטל את נעילת בקרת ההורים."}},
 
 {"Left/Right adjusts by 30 minutes. Cross resets to zero. Guide correction moves programme times; catch-up correction adjusts the provider's original archive time. XMLTV time zones and scheduled updates remain automatic.", {"اليسار واليمين يضبطان بمقدار 30 دقيقة. زر التقاطع يعيد إلى الصفر. تصحيح الدليل يحرك أوقات البرامج وتصحيح الاستعادة يضبط وقت الأرشيف الأصلي للمزود. تبقى مناطق XMLTV والتحديثات المجدولة تلقائية.", "שמאלה וימינה משנים ב־30 דקות. כפתור הצלב מאפס. תיקון המדריך מזיז את זמני התוכניות; תיקון הצפייה החוזרת משנה את זמן הארכיון המקורי של הספק. אזורי הזמן של XMLTV והעדכונים המתוזמנים נשארים אוטומטיים."}},
+{"A newer version is available on apazplayer.com. It downloads and installs here; your sources, favorites and settings stay as they are.", {"يتوفر إصدار أحدث على apazplayer.com. يتم تنزيله وتثبيته هنا مع الحفاظ على مصادرك ومفضلاتك وإعداداتك كما هي.", "גרסה חדשה יותר זמינה ב-apazplayer.com. היא תורד ותותקן כאן; המקורות, המועדפים וההגדרות שלך יישארו כפי שהם."}},
+{"ApazPlayer closes now and the new version takes its place. Open it again from the home screen.", {"سيُغلق ApazPlayer الآن وسيحل الإصدار الجديد مكانه. أعد فتحه من الشاشة الرئيسية.", "ApazPlayer ייסגר כעת והגרסה החדשה תחליף אותו. פתח אותו שוב ממסך הבית."}},
+{"ApazPlayer is as it was.", {"بقي ApazPlayer كما كان.", "ApazPlayer נשאר כפי שהיה."}},
+{"Nothing was changed. ApazPlayer stays as it is.", {"لم يتغير شيء. يبقى ApazPlayer كما هو.", "דבר לא שונה. ApazPlayer נשאר כפי שהוא."}},
+{"The rest is on apazplayer.com.", {"البقية على apazplayer.com.", "השאר זמין ב-apazplayer.com."}},

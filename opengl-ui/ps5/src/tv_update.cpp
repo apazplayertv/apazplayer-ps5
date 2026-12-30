@@ -91,12 +91,12 @@ bool read_lines(const std::string &path, std::string *lines, int count)
 bool test_offer(self_update_offer *out)
 {
     std::string lines[5];
-    if (TV_DEV_SCRIPTS == 0 || !read_lines(tv::storage::app_file("dev/update-offer.txt"), lines, 5))
+    if (!read_lines(tv::storage::app_file("dev/update-offer.txt"), lines, 5))
         return false;
     self_update_offer filled{};
     if (!update_check_read_param(tv_self_update_path(1), filled.title, filled.installed))
         return false;
-    std::snprintf(filled.name, sizeof(filled.name), "ProsperoTV");
+    std::snprintf(filled.name, sizeof(filled.name), "ApazPlayer");
     std::snprintf(filled.available, sizeof(filled.available), "%s", lines[0].c_str());
     std::snprintf(filled.version, sizeof(filled.version), "%s", lines[1].c_str());
     std::snprintf(filled.artifact, sizeof(filled.artifact), "%s", lines[2].c_str());
@@ -158,25 +158,88 @@ bool is_semver_newer(const char *candidate, const char *installed)
     return cpat > ipat;
 }
 
-bool extract_ps5_version(const std::string &json, std::string *out_version)
+bool is_valid_sha256(const std::string &hex)
+{
+    if (hex.size() != 64)
+        return false;
+    for (char c : hex)
+    {
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+            return false;
+    }
+    return true;
+}
+
+bool semver_to_content_version(const char *semver, char out[12])
+{
+    int maj = 0, min = 0, pat = 0;
+    if (!parse_semver(semver, &maj, &min, &pat))
+        return false;
+    if (maj < 0 || maj > 99 || min < 0 || min > 999 || pat < 0 || pat > 999)
+        return false;
+    std::snprintf(out, 12, "%02d.%03d.%03d", maj, min, pat);
+    return true;
+}
+
+std::string extract_ps5_object(const std::string &json)
 {
     const std::size_t ps5_pos = json.find("\"ps5\"");
     if (ps5_pos == std::string::npos)
+        return {};
+    const std::size_t open = json.find('{', ps5_pos + 5);
+    if (open == std::string::npos || open > ps5_pos + 32)
+        return {};
+    const std::size_t close = json.find('}', open + 1);
+    if (close == std::string::npos || close <= open + 1 || close - open > 2048)
+        return {};
+    return json.substr(open, close - open + 1);
+}
+
+bool extract_json_string(const std::string &obj, const char *key, std::string *out,
+                         std::size_t max_len = 511)
+{
+    const std::string needle = std::string("\"") + key + "\"";
+    const std::size_t pos = obj.find(needle);
+    if (pos == std::string::npos)
         return false;
-    const std::size_t ver_pos = json.find("\"version\"", ps5_pos);
-    if (ver_pos == std::string::npos || ver_pos > ps5_pos + 512)
-        return false;
-    const std::size_t colon = json.find(':', ver_pos + 9);
+    const std::size_t colon = obj.find(':', pos + needle.size());
     if (colon == std::string::npos)
         return false;
-    const std::size_t q1 = json.find('"', colon + 1);
+    const std::size_t q1 = obj.find('"', colon + 1);
     if (q1 == std::string::npos)
         return false;
-    const std::size_t q2 = json.find('"', q1 + 1);
-    if (q2 == std::string::npos || q2 <= q1 + 1 || q2 - q1 > 32)
+    const std::size_t q2 = obj.find('"', q1 + 1);
+    if (q2 == std::string::npos || q2 <= q1 + 1 || q2 - q1 - 1 > max_len)
         return false;
-    *out_version = json.substr(q1 + 1, q2 - q1 - 1);
+    *out = obj.substr(q1 + 1, q2 - q1 - 1);
     return true;
+}
+
+bool extract_json_uint64(const std::string &obj, const char *key, std::uint64_t *out)
+{
+    const std::string needle = std::string("\"") + key + "\"";
+    const std::size_t pos = obj.find(needle);
+    if (pos == std::string::npos)
+        return false;
+    std::size_t i = obj.find(':', pos + needle.size());
+    if (i == std::string::npos)
+        return false;
+    ++i;
+    while (i < obj.size() && (obj[i] == ' ' || obj[i] == '\t' || obj[i] == '\n' || obj[i] == '\r'))
+        ++i;
+    if (i >= obj.size() || obj[i] < '0' || obj[i] > '9')
+        return false;
+    std::uint64_t val = 0;
+    while (i < obj.size() && obj[i] >= '0' && obj[i] <= '9')
+    {
+        const std::uint64_t digit = static_cast<std::uint64_t>(obj[i] - '0');
+        if (val > (UINT64_MAX - digit) / 10u)
+            return false;
+        val = val * 10u + digit;
+        ++i;
+    }
+    *out = val;
+    return val > 0;
 }
 
 void *check(void *)
@@ -186,7 +249,10 @@ void *check(void *)
     if (test_offer(&result))
     {
         log("[TV] update check: dev/update-offer.txt replaces the API answer");
-        state = SELF_UPDATE_NOT_INSTALLABLE;
+        state = (self_update_url_allowed(result.artifact, 0) &&
+                 is_valid_sha256(result.sha256) && result.size > 0)
+                    ? SELF_UPDATE_AVAILABLE
+                    : SELF_UPDATE_NOT_INSTALLABLE;
     }
     else
     {
@@ -215,18 +281,61 @@ void *check(void *)
                     curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &http_code);
                 curl_easy_cleanup(easy);
 
+                const std::string ps5_obj = extract_ps5_object(body);
                 std::string latest_version;
                 if (rc == CURLE_OK && http_code == 200 &&
-                    extract_ps5_version(body, &latest_version))
+                    extract_json_string(ps5_obj, "version", &latest_version, 31))
                 {
                     std::snprintf(result.name, sizeof(result.name), "ApazPlayer");
-                    std::snprintf(result.available, sizeof(result.available), "%s",
-                                  latest_version.c_str());
                     std::snprintf(result.version, sizeof(result.version), "%s",
                                   latest_version.c_str());
-                    state = is_semver_newer(latest_version.c_str(), installed)
-                                ? SELF_UPDATE_NOT_INSTALLABLE
-                                : SELF_UPDATE_UP_TO_DATE;
+
+                    char content_ver[12] = {};
+                    std::string explicit_cv;
+                    if (extract_json_string(ps5_obj, "contentVersion", &explicit_cv, 11))
+                    {
+                        unsigned parts[3];
+                        if (update_check_version_parse(explicit_cv.c_str(), parts) == 1)
+                            std::snprintf(content_ver, sizeof(content_ver), "%s",
+                                          explicit_cv.c_str());
+                    }
+                    if (content_ver[0] == '\0')
+                        semver_to_content_version(latest_version.c_str(), content_ver);
+
+                    std::snprintf(result.available, sizeof(result.available), "%s",
+                                  content_ver[0] != '\0' ? content_ver : latest_version.c_str());
+
+                    if (!is_semver_newer(latest_version.c_str(), installed))
+                    {
+                        state = SELF_UPDATE_UP_TO_DATE;
+                    }
+                    else
+                    {
+                        std::string zip_url;
+                        std::string sha256;
+                        std::uint64_t size = 0;
+                        const bool has_zip =
+                            extract_json_string(ps5_obj, "zip", &zip_url, 511) &&
+                            self_update_url_allowed(zip_url.c_str(), 0);
+                        const bool has_sha =
+                            extract_json_string(ps5_obj, "sha256", &sha256, 64) &&
+                            is_valid_sha256(sha256);
+                        const bool has_size = extract_json_uint64(ps5_obj, "size", &size);
+
+                        if (content_ver[0] != '\0' && has_zip && has_sha && has_size)
+                        {
+                            std::snprintf(result.artifact, sizeof(result.artifact), "%s",
+                                          zip_url.c_str());
+                            std::snprintf(result.sha256, sizeof(result.sha256), "%s",
+                                          sha256.c_str());
+                            result.size = size;
+                            state = SELF_UPDATE_AVAILABLE;
+                        }
+                        else
+                        {
+                            state = SELF_UPDATE_NOT_INSTALLABLE;
+                        }
+                    }
                 }
             }
         }
@@ -235,7 +344,7 @@ void *check(void *)
         result_name(state), result.installed[0] != '\0' ? result.installed : "-",
         result.available[0] != '\0' ? result.available : "-",
         result.version[0] != '\0' ? result.version : "-");
-    if (state == SELF_UPDATE_NOT_INSTALLABLE)
+    if (state == SELF_UPDATE_AVAILABLE || state == SELF_UPDATE_NOT_INSTALLABLE)
     {
         const std::lock_guard guard(g_lock);
         g_answer = state;

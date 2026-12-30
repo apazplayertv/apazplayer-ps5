@@ -157,7 +157,7 @@ void UpdateSheet::layout_notes()
     {
         y += 20.0f;
         NoteLine out;
-        out.text = tr("The rest is on the app's page on prosperostore.net.");
+        out.text = tr("The rest is on apazplayer.com.");
         out.y = y;
         out.size = kNotesText;
         out.muted = true;
@@ -457,7 +457,7 @@ void UpdateSheet::update(float dt, ui::Feedback &feedback)
             platform::update_finish();
             if (stage_ == Stage::cancelling)
                 shared_.toasts.push(ui::StatusKind::info, tr("Update cancelled"),
-                                    tr("ProsperoTV is as it was."));
+                                    tr("ApazPlayer is as it was."));
             close();
             break;
         default:
@@ -643,7 +643,7 @@ void UpdateSheet::draw_notes(ui::Canvas &canvas, const Rect &panel) const
     list.push_opacity(mix);
     ui::text(list, fonts.semibold, tr("WHAT'S NEW"), x, panel.y + 70.0f, 17.0f, tone::accent,
              gfx::Align::left, 4.0f);
-    paint.heading("ProsperoTV " + spoken(offer_.version), x - 2.0f, panel.y + 122.0f, 44.0f);
+    paint.heading("ApazPlayer " + spoken(offer_.version), x - 2.0f, panel.y + 122.0f, 44.0f);
 
     Rect window = notes_window();
     window.y = panel.y + kNotesTop;
@@ -781,15 +781,15 @@ void UpdateSheet::draw(ui::Canvas &canvas) const
         list.push_transform(1.0f, 0.0f, 0.0f, slide, 0.0f);
 
         const char *kicker = tr("UPDATE AVAILABLE");
-        std::string title = "ProsperoTV " + spoken(offer_.version);
+        std::string title = "ApazPlayer " + spoken(offer_.version);
         std::string body;
         std::string detail;
         switch (stage_)
         {
         case Stage::offer:
             body =
-                tr("A newer version is on prosperostore.net. It downloads and installs here; your "
-                   "sources, favorites and settings stay as they are.");
+                tr("A newer version is available on apazplayer.com. It downloads and installs here; "
+                   "your sources, favorites and settings stay as they are.");
             if (offer_.size > 0)
                 detail = megabytes(offer_.size) + tr(" download");
             break;
@@ -819,13 +819,13 @@ void UpdateSheet::draw(ui::Canvas &canvas) const
         case Stage::cancelling:
             kicker = tr("UPDATING");
             title = tr("Stopping");
-            body = tr("Nothing was changed. ProsperoTV stays as it is.");
+            body = tr("Nothing was changed. ApazPlayer stays as it is.");
             break;
         case Stage::closing:
             kicker = tr("READY");
             title = tr("Version ") + spoken(offer_.version) + tr(" is ready");
             body =
-                tr("ProsperoTV closes now and the new version takes its place. Open it again from "
+                tr("ApazPlayer closes now and the new version takes its place. Open it again from "
                    "the home screen.");
             break;
         case Stage::failed:

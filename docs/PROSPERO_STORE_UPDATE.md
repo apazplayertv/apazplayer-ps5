@@ -60,6 +60,12 @@ Invoke-RestMethod "https://apazplayer.com/api/latest" | ConvertTo-Json -Depth 4
 
 Prospero Store est mis à jour via une **Pull Request** sur `darkxex/ps5-homebrew-catalog` (depuis le fork `apazplayertv/ps5-homebrew-catalog`) modifiant `apps/PPSA88127.json`.
 
+> [!CAUTION]
+> **NE JAMAIS modifier `name` ni `description` lors d'une mise à jour Prospero Store !**
+> Garder exactement :
+> - `name`: `"ApazPlayer"`
+> - `description`: `"Fast native 4K 60fps IPTV player (M3U/Xtream) for PS5 (FW 4.xx–14.42) — 2-panel Movies/Series & Live-TV browsing, unified search, 13 languages, 8 themes, EPG & 1-scan QR setup."`
+
 ```powershell
 $ver = "<NEW>" # ex: 1.0.35
 $zip = "C:\Users\jorda\Desktop\STZ Player\ApazPlayer-PS5-$ver-PPSA88127.zip"
@@ -79,7 +85,7 @@ $obj = [ordered]@{
   name         = "ApazPlayer"
   kind         = "app"
   category     = "video"
-  description  = "Fast native 4K 60fps IPTV player (M3U/Xtream) for PS5 (FW 4.xx–14.42) $([char]0x2014) 13 languages, 8 themes, EPG, VOD & 1-scan QR setup."
+  description  = "Fast native 4K 60fps IPTV player (M3U/Xtream) for PS5 (FW 4.xx–14.42) $([char]0x2014) 2-panel Movies/Series & Live-TV browsing, unified search, 13 languages, 8 themes, EPG & 1-scan QR setup."
   license      = "GPL-3.0"
   author       = "ApazPlayer"
   version      = $ver
