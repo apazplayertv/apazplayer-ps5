@@ -77,6 +77,12 @@ std::array<std::vector<Model::HomeItem>, 3> Model::home_items() const
                 if (const auto at = search_shows_.catalog().Find(item.series);
                     at != iptv::Catalog::npos && !search_shows_.catalog()[at].tvg_logo.empty())
                     logo = std::string(search_shows_.catalog()[at].tvg_logo);
+                if (logo.empty())
+                {
+                    if (const auto at = vod_.find_series(item.series, item.channel.source_id);
+                        at != iptv::Catalog::npos && !vod_.catalog()[at].tvg_logo.empty())
+                        logo = std::string(vod_.catalog()[at].tvg_logo);
+                }
             }
             if (logo.empty())
             {
@@ -91,7 +97,8 @@ std::array<std::vector<Model::HomeItem>, 3> Model::home_items() const
                 {
                     const auto show = shows[i];
                     if (show.name.size() >= 4 && !show.tvg_logo.empty() &&
-                        item.channel.name.starts_with(show.name))
+                        (item.channel.name.starts_with(show.name) ||
+                         item.channel.name.find(show.name) != std::string_view::npos))
                     {
                         logo = std::string(show.tvg_logo);
                         break;
@@ -194,6 +201,34 @@ bool Model::queue_home_vod(ResumeItem item)
         for (const auto group : current.alternate_group_titles)
             add_group(group);
     };
+    // If resuming a cloud-synced series placeholder (channel.id == series),
+    // pick the matching playable episode from home_series_ instead of the series metadata URL.
+    if (!item.series.empty() && item.channel.id == item.series && home_series_.loaded() &&
+        home_series_.catalog().size() > 0)
+    {
+        unsigned pick = 0;
+        if (!item.channel.name.empty())
+        {
+            const auto &eps = home_series_.catalog();
+            for (unsigned i = 0; i < eps.size(); ++i)
+            {
+                const auto ep = eps[i];
+                if (!ep.name.empty() && item.channel.name.find(ep.name) != std::string_view::npos)
+                {
+                    pick = i;
+                    break;
+                }
+            }
+        }
+        const auto saved_logo = item.channel.tvg_logo;
+        const auto saved_pos = item.position_us;
+        const auto saved_dur = item.duration_us;
+        item.channel = home_series_.catalog()[pick].Copy();
+        if (item.channel.tvg_logo.empty() && !saved_logo.empty())
+            item.channel.tvg_logo = saved_logo;
+        item.position_us = saved_pos;
+        item.duration_us = saved_dur;
+    }
     bool stream_updated = false;
     const iptv::Catalog *catalogs[] = {&home_series_.catalog(), &vod_.catalog(),
                                        &search_movies_.catalog(), &search_shows_.catalog(),
@@ -205,6 +240,8 @@ bool Model::queue_home_vod(ResumeItem item)
             if (current.source_id != item.channel.source_id)
                 continue;
             inherit_policy(current);
+            if (item.channel.tvg_logo.empty() && !current.tvg_logo.empty())
+                item.channel.tvg_logo = std::string(current.tvg_logo);
             if (!stream_updated)
             {
                 const auto copy = current.Copy();
@@ -218,7 +255,12 @@ bool Model::queue_home_vod(ResumeItem item)
     for (const auto *shows : {&vod_, &search_shows_})
         if (const auto at = shows->find_series(item.series, item.channel.source_id);
             at != iptv::Catalog::npos)
-            inherit_policy(shows->catalog()[at]);
+        {
+            const auto parent = shows->catalog()[at];
+            inherit_policy(parent);
+            if (item.channel.tvg_logo.empty() && !parent.tvg_logo.empty())
+                item.channel.tvg_logo = std::string(parent.tvg_logo);
+        }
     if (item.channel.alternate_group_titles.size() > 4 || !home_vod_allowed(item))
         return false;
     if (!item.series.empty())
@@ -433,6 +475,9 @@ bool Model::next_home_episode(const PlayRequest &request)
         return false;
     ResumeItem item = home_playback_;
     item.channel = catalog[next].Copy();
+    // Keep the show's poster when the episode entry has none.
+    if (item.channel.tvg_logo.empty() && !home_playback_.channel.tvg_logo.empty())
+        item.channel.tvg_logo = home_playback_.channel.tvg_logo;
     // Keep the show's inherited policy, and any stronger episode policy.
     item.channel.adult = item.channel.adult || home_playback_.channel.adult;
     const auto add_group = [&](const std::string &group)
