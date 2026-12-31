@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.75`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.76`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.75` (`contentVersion: 01.000.075`) |
+| Version actuelle | `1.0.76` (`contentVersion: 01.000.076`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.76`** | **Synchronisation entre amis & fluidité améliorées** : meilleure synchronisation de *Share with Friends* entre vos appareils liés, amélioration de la fluidité de lecture (TV en direct, Films & Séries) et de la réactivité générale de l'application. Inclut la mise à jour automatique in-app avec relance automatique. |
 | **`1.0.75`** | **Première mise à jour automatique en direct (OTA)** : valide le cycle complet `apazplayer.com/api/latest` → vérification `sha256` + taille → téléchargement GitHub → remplacement sécurisé par PID → **relance automatique**, avec le panneau de mise à jour traduit dans les **14 langues**. |
 | **`1.0.74`** | **Mise à jour automatique in-app avec relance automatique** : télécharge la nouvelle version directement depuis l'application, vérifie son intégrité (SHA-256 + `param.json`), remplace proprement les fichiers après fermeture réelle du processus (détection par PID), conserve toutes vos données et **relance automatiquement ApazPlayer**. Panneau de mise à jour entièrement traduit dans les **14 langues** (`en`, `fr`, `es`, `de`, `it`, `pt`, `nl`, `ar`, `he`, `ja`, `zh`, `ru`, `pl`, `tr`) avec journalisation dans `/data/apazplayer-update.log`. |
 | **`1.0.73`** | **Synchronisation multi-appareils améliorée pour *Share with Friends*** : les notifications toast ne marquent plus automatiquement les recommandations comme lues afin qu'elles restent bien visibles sur vos autres appareils liés (**Android / Android TV, Windows & Espace Membre `/vip`**) jusqu'à ce que vous les ouvriez ou les masquiez avec `Carré`. |
