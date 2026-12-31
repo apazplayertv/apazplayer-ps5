@@ -797,3 +797,7 @@
 {"ApazPlayer is as it was.", {"ApazPlayer sigue igual que antes.", "ApazPlayer est resté tel quel.", "ApazPlayer bleibt unverändert.", "ApazPlayer è rimasto com’era.", "O ApazPlayer continua como estava.", "ApazPlayer is ongewijzigd gebleven."}},
 {"Nothing was changed. ApazPlayer stays as it is.", {"No se ha cambiado nada. ApazPlayer permanece tal como está.", "Rien n’a été modifié. ApazPlayer reste tel quel.", "Es wurde nichts geändert. ApazPlayer bleibt unverändert.", "Nulla è stato modificato. ApazPlayer resta com’è.", "Nada foi alterado. O ApazPlayer permanece como está.", "Er is niets gewijzigd. ApazPlayer blijft zoals het is."}},
 {"The rest is on apazplayer.com.", {"El resto está en apazplayer.com.", "La suite est sur apazplayer.com.", "Der Rest steht auf apazplayer.com.", "Il resto è su apazplayer.com.", "O restante está em apazplayer.com.", "De rest staat op apazplayer.com."}},
+{"Report this stream", {"Reportar este flujo", "Signaler ce flux", "Diesen Stream melden", "Segnala questo flusso", "Reportar este fluxo", "Deze stream melden"}},
+{"Send", {"Enviar", "Envoyer", "Senden", "Invia", "Enviar", "Verzenden"}},
+{"Sent", {"Enviado", "Envoyé", "Gesendet", "Inviato", "Enviado", "Verzonden"}},
+{"Support", {"Soporte", "Support", "Support", "Supporto", "Suporte", "Ondersteuning"}},

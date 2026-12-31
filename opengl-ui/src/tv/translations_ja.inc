@@ -418,3 +418,7 @@
 {"Update now", "今すぐ更新"},
 {"WHAT'S NEW", "新機能"},
 {"What's new", "新機能"},
+{"Report this stream", "このストリームを報告"},
+{"Send", "送信"},
+{"Sent", "送信済み"},
+{"Support", "サポート"},

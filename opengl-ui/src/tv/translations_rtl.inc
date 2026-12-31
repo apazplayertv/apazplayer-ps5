@@ -817,3 +817,7 @@
 {"ApazPlayer is as it was.", {"بقي ApazPlayer كما كان.", "ApazPlayer נשאר כפי שהיה."}},
 {"Nothing was changed. ApazPlayer stays as it is.", {"لم يتغير شيء. يبقى ApazPlayer كما هو.", "דבר לא שונה. ApazPlayer נשאר כפי שהוא."}},
 {"The rest is on apazplayer.com.", {"البقية على apazplayer.com.", "השאר זמין ב-apazplayer.com."}},
+{"Report this stream", {"الإبلاغ عن هذا البث", "דווח על שידור זה"}},
+{"Send", {"إرسال", "שלח"}},
+{"Sent", {"تم الإرسال", "נשלח"}},
+{"Support", {"الدعم", "תמיכה"}},

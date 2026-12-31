@@ -418,3 +418,7 @@
 {"Update now", "Şimdi güncelle"},
 {"WHAT'S NEW", "YENİLİKLER"},
 {"What's new", "Yenilikler"},
+{"Report this stream", "Bu yayını bildir"},
+{"Send", "Gönder"},
+{"Sent", "Gönderildi"},
+{"Support", "Destek"},

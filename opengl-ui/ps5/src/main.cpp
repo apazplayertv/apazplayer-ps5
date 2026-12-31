@@ -1706,6 +1706,19 @@ int main()
                     iptv_native_agc_set_picture_mode(*selected);
                 if (const auto delay = osd.take_audio_delay())
                     iptv_player_set_audio_delay(*delay);
+                if (const auto report = osd.take_report_request())
+                {
+                    char res_buf[32] = {};
+                    if (report->video_w > 0 && report->video_h > 0)
+                        std::snprintf(res_buf, sizeof(res_buf), "%ux%u", report->video_w,
+                                      report->video_h);
+                    tv::report_stream_async(
+                        report->live ? "live" : (report->on_demand ? "movie" : "unknown"),
+                        report->title.c_str(), res_buf, report->hdr,
+                        static_cast<int>(report->audio_tracks),
+                        static_cast<int>(report->subtitle_tracks),
+                        report->audio_summary.c_str(), report->subtitle_summary.c_str());
+                }
                 if (osd.copy_picture_settings(*input.settings))
                     ptv::save_settings(tv::storage::config_dir(), *input.settings);
                 if (const auto selected = osd.take_audio_selection())

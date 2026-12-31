@@ -59,6 +59,20 @@ class PlaybackOsd
     void set_audio_state(const iptv_player_audio_state_t &state);
     std::optional<std::uint32_t> take_audio_selection();
     std::optional<int> take_audio_delay();
+    struct StreamReport
+    {
+        bool live = false;
+        bool on_demand = false;
+        std::string title;
+        unsigned video_w = 0;
+        unsigned video_h = 0;
+        bool hdr = false;
+        unsigned audio_tracks = 0;
+        unsigned subtitle_tracks = 0;
+        std::string audio_summary;
+        std::string subtitle_summary;
+    };
+    std::optional<StreamReport> take_report_request();
     void set_subtitle_state(const iptv::SubtitleState &state);
     void set_live_state(const iptv_player_live_state_t &state);
     void set_media_state(const iptv_player_media_state_t &state);
@@ -96,6 +110,7 @@ class PlaybackOsd
         subtitle_color,
         chapters,
         quality,
+        report,
     };
     int handle(int action, std::uint64_t now);
     void refresh_menu();
@@ -120,6 +135,8 @@ class PlaybackOsd
     std::string current_id_, title_, now_, next_;
     bool live_ = false, list_ = false, dirty_ = true, started_ = false;
     bool audio_menu_ = false;
+    bool report_requested_ = false;
+    bool reported_ = false;
     iptv_player_quality_state_t quality_{};
     std::optional<iptv_hls_quality_t> quality_selection_;
     bool auto_quality_selection_ = false;

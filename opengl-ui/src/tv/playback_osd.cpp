@@ -354,6 +354,53 @@ std::optional<int> PlaybackOsd::take_audio_delay()
     return result;
 }
 
+std::optional<PlaybackOsd::StreamReport> PlaybackOsd::take_report_request()
+{
+    std::lock_guard lock(mutex_);
+    if (!report_requested_)
+        return std::nullopt;
+    report_requested_ = false;
+    StreamReport out;
+    out.live = live_;
+    out.on_demand = on_demand_;
+    out.title = title_;
+    out.video_w = video_w_;
+    out.video_h = video_h_;
+    out.hdr = video_hdr_ != 0;
+    out.audio_tracks = audio_.count;
+    out.subtitle_tracks = static_cast<unsigned>(subtitles_.tracks.size());
+    for (unsigned i = 0; i < audio_.count && i < 6; ++i)
+    {
+        if (!out.audio_summary.empty())
+            out.audio_summary += ", ";
+        const char *t = audio_.titles[i];
+        const char *lang = audio_.languages[i];
+        if (t && t[0] != '\0')
+            out.audio_summary += t;
+        else if (lang && lang[0] != '\0')
+            out.audio_summary += lang;
+        else
+            out.audio_summary += "track";
+        if (t && t[0] != '\0' && lang && lang[0] != '\0')
+            out.audio_summary += std::string(" (") + lang + ")";
+    }
+    for (std::size_t i = 0; i < subtitles_.tracks.size() && i < 6; ++i)
+    {
+        if (!out.subtitle_summary.empty())
+            out.subtitle_summary += ", ";
+        const auto &sub = subtitles_.tracks[i];
+        if (!sub.title.empty())
+            out.subtitle_summary += sub.title;
+        else if (!sub.language.empty())
+            out.subtitle_summary += sub.language;
+        else
+            out.subtitle_summary += "sub";
+        if (!sub.title.empty() && !sub.language.empty())
+            out.subtitle_summary += " (" + sub.language + ")";
+    }
+    return out;
+}
+
 std::optional<std::uint32_t> PlaybackOsd::take_audio_selection()
 {
     std::lock_guard lock(mutex_);
@@ -670,6 +717,15 @@ int PlaybackOsd::handle(int action, std::uint64_t now)
                     ? 0
                     : std::clamp(audio_.delay_ms + (action == IPTV_INPUT_LEFT ? -10 : 10), -2000,
                                  2000);
+        else if (setting_ == Setting::report &&
+                 (action == IPTV_INPUT_CROSS || action == IPTV_INPUT_RIGHT))
+        {
+            if (!reported_)
+            {
+                reported_ = true;
+                report_requested_ = true;
+            }
+        }
         else if (setting_ != Setting::delay &&
                  (action == IPTV_INPUT_CROSS || action == IPTV_INPUT_RIGHT))
         {
@@ -847,6 +903,7 @@ std::vector<PlaybackOsd::Setting> PlaybackOsd::menu_settings() const
         settings.push_back(Setting::chapters);
     if (quality_.count > 1)
         settings.push_back(Setting::quality);
+    settings.push_back(Setting::report);
     return settings;
 }
 
@@ -1000,6 +1057,7 @@ std::vector<SheetRow> PlaybackOsd::menu_options(Setting setting) const
         break;
     }
     case Setting::delay:
+    case Setting::report:
         break;
     }
     return rows;
@@ -1007,6 +1065,8 @@ std::vector<SheetRow> PlaybackOsd::menu_options(Setting setting) const
 
 std::string PlaybackOsd::menu_value(Setting setting) const
 {
+    if (setting == Setting::report)
+        return reported_ ? tr("Sent") : tr("Send");
     if (setting == Setting::audio && audio_.pending)
         return tr("Changing audio...");
     if (setting == Setting::audio && audio_.result < 0)
@@ -1075,6 +1135,7 @@ int PlaybackOsd::choose(Setting setting, unsigned index, std::uint64_t now)
         return 2;
     }
     case Setting::delay:
+    case Setting::report:
         break;
     }
     return 1;
@@ -1103,6 +1164,8 @@ SheetModel PlaybackOsd::menu_model() const
             return tr("Chapters");
         case Setting::quality:
             return tr("Quality");
+        case Setting::report:
+            return tr("Report this stream");
         }
         return "";
     };
@@ -1123,7 +1186,8 @@ SheetModel PlaybackOsd::menu_model() const
                               : setting == Setting::picture                          ? "Picture"
                               : setting == Setting::chapters || setting == Setting::quality
                                   ? "Video"
-                                  : "Subtitles";
+                              : setting == Setting::report ? "Support"
+                                                           : "Subtitles";
         if (heading != section)
         {
             section = heading;

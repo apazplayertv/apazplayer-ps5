@@ -37,9 +37,11 @@ constexpr const char *kPanelHeartbeatUrl = "https://panel.apazplayer.com/api/v1/
 constexpr const char *kPanelPlaylistsUrl = "https://panel.apazplayer.com/api/v1/device/playlists";
 constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/device/library";
 constexpr const char *kPanelFriendsUrl = "https://panel.apazplayer.com/api/v1/device/friends";
+constexpr const char *kPanelReportStreamUrl =
+    "https://panel.apazplayer.com/api/v1/device/report-stream";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.76";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.76 PS5";
+constexpr const char *kAppVersion = "1.0.77";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.77 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -1903,6 +1905,101 @@ void set_active_playlist(const char *playlist_id, const char *playlist_name,
     {
         g_active_source_type.clear();
     }
+}
+
+namespace
+{
+struct ReportStreamPayload
+{
+    std::string token;
+    std::string body;
+};
+
+void *report_stream_thread(void *arg)
+{
+    std::unique_ptr<ReportStreamPayload> payload(static_cast<ReportStreamPayload *>(arg));
+    if (!payload || payload->token.empty() || payload->body.empty())
+        return nullptr;
+    CURL *easy = curl_easy_init();
+    if (!easy)
+        return nullptr;
+    console_curl_setup(easy);
+    struct curl_slist *headers = nullptr;
+    const std::string auth = std::string("Authorization: Bearer ") + payload->token;
+    headers = curl_slist_append(headers, "Content-Type: application/json");
+    headers = curl_slist_append(headers, "Accept: application/json");
+    headers = curl_slist_append(headers, auth.c_str());
+    std::string discard;
+    curl_easy_setopt(easy, CURLOPT_URL, kPanelReportStreamUrl);
+    curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(easy, CURLOPT_POST, 1L);
+    curl_easy_setopt(easy, CURLOPT_POSTFIELDS, payload->body.c_str());
+    curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(payload->body.size()));
+    curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
+    curl_easy_setopt(easy, CURLOPT_TIMEOUT, 10L);
+    curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 8L);
+    curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
+    curl_easy_setopt(easy, CURLOPT_WRITEDATA, &discard);
+    (void)curl_easy_perform(easy);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(easy);
+    return nullptr;
+}
+} // namespace
+
+void report_stream_async(const char *media_kind, const char *title, const char *resolution,
+                         bool hdr, int audio_tracks, int subtitle_tracks,
+                         const char *audio_summary, const char *subtitle_summary)
+{
+    std::string token;
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        token = g_device_token;
+    }
+    if (token.empty())
+    {
+        const std::string cached = read_small_file(tv_data_file("license_state.json"));
+        if (!cached.empty())
+            token = json_get_string(cached, "device_token");
+    }
+    if (token.empty())
+        return;
+
+    auto *payload = new ReportStreamPayload();
+    payload->token = std::move(token);
+    std::string body = std::string("{\"platform\":\"ps5\",\"app_version\":\"") + kAppVersion +
+                       "\",\"media_kind\":\"" +
+                       json_escape_small(media_kind && media_kind[0] ? media_kind : "unknown", 16) +
+                       "\",\"title\":\"" +
+                       json_escape_small(title && title[0] ? title : "Unknown", 160) + "\"";
+    if (resolution && resolution[0])
+        body += std::string(",\"resolution\":\"") + json_escape_small(resolution, 32) + "\"";
+    body += std::string(",\"hdr\":") + (hdr ? "true" : "false");
+    if (audio_tracks >= 0)
+        body += std::string(",\"audio_tracks\":") + std::to_string(audio_tracks);
+    if (subtitle_tracks >= 0)
+        body += std::string(",\"subtitle_tracks\":") + std::to_string(subtitle_tracks);
+    if (audio_summary && audio_summary[0])
+        body += std::string(",\"audio_summary\":\"") + json_escape_small(audio_summary, 200) + "\"";
+    if (subtitle_summary && subtitle_summary[0])
+        body += std::string(",\"subtitle_summary\":\"") +
+                json_escape_small(subtitle_summary, 200) + "\"";
+    body += "}";
+    payload->body = std::move(body);
+
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0)
+    {
+        delete payload;
+        return;
+    }
+    pthread_attr_setstacksize(&attr, kStackBytes);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_t thread;
+    if (pthread_create(&thread, &attr, report_stream_thread, payload) != 0)
+        delete payload;
+    pthread_attr_destroy(&attr);
 }
 
 } // namespace tv

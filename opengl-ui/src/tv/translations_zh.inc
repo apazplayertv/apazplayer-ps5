@@ -418,3 +418,7 @@
 {"Update now", "立即更新"},
 {"WHAT'S NEW", "更新内容"},
 {"What's new", "更新内容"},
+{"Report this stream", "报告此视频流"},
+{"Send", "发送"},
+{"Sent", "已发送"},
+{"Support", "支持"},

@@ -418,3 +418,7 @@
 {"Update now", "Aktualizuj teraz"},
 {"WHAT'S NEW", "CO NOWEGO"},
 {"What's new", "Co nowego"},
+{"Report this stream", "Zgłoś ten strumień"},
+{"Send", "Wyślij"},
+{"Sent", "Wysłano"},
+{"Support", "Pomoc"},
