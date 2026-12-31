@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.77`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.78`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.77` (`contentVersion: 01.000.077`) |
+| Version actuelle | `1.0.78` (`contentVersion: 01.000.078`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.78`** | **Maintenance & stabilité** : version incrémentée pour l'auto-update OTA (intégration recommandations d'amis sur l'Accueil, compatibilité panel & licences à jour). |
 | **`1.0.77`** | **Signalement de flux en 1 clic** : nouvelle option **Support → Signaler ce flux** dans le menu de lecture pour envoyer un diagnostic technique instantané en arrière-plan (sans ralentir la vidéo et sans jamais transmettre d'URL ni d'identifiant fournisseur). Traduit dans les **14 langues**. |
 | **`1.0.76`** | **Synchronisation entre amis & fluidité améliorées** : meilleure synchronisation de *Share with Friends* entre vos appareils liés, amélioration de la fluidité de lecture (TV en direct, Films & Séries) et de la réactivité générale de l'application. Inclut la mise à jour automatique in-app avec relance automatique. |
 | **`1.0.75`** | **Première mise à jour automatique en direct (OTA)** : valide le cycle complet `apazplayer.com/api/latest` → vérification `sha256` + taille → téléchargement GitHub → remplacement sécurisé par PID → **relance automatique**, avec le panneau de mise à jour traduit dans les **14 langues**. |

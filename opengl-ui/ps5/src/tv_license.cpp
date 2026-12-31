@@ -40,8 +40,8 @@ constexpr const char *kPanelFriendsUrl = "https://panel.apazplayer.com/api/v1/de
 constexpr const char *kPanelReportStreamUrl =
     "https://panel.apazplayer.com/api/v1/device/report-stream";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.77";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.77 PS5";
+constexpr const char *kAppVersion = "1.0.78";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.78 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
