@@ -39,9 +39,11 @@ constexpr const char *kPanelLibraryUrl = "https://panel.apazplayer.com/api/v1/de
 constexpr const char *kPanelFriendsUrl = "https://panel.apazplayer.com/api/v1/device/friends";
 constexpr const char *kPanelReportStreamUrl =
     "https://panel.apazplayer.com/api/v1/device/report-stream";
+constexpr const char *kPanelPlaylistDiagUrl =
+    "https://panel.apazplayer.com/api/v1/device/playlist-diag";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.78";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.78 PS5";
+constexpr const char *kAppVersion = "1.0.79";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.79 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -2160,6 +2162,289 @@ NetworkState network_quality_poll()
 {
     const std::lock_guard<std::mutex> guard(g_lock);
     return g_network_state;
+}
+
+namespace
+{
+PlaylistDiagResult g_diag_state;
+
+struct PlaylistDiagArgs
+{
+    std::int64_t source_id = -1;
+    int kind = 0;
+    std::string url;
+    std::string username;
+    std::string password;
+    std::string token;
+};
+
+bool is_local_or_private_host(const std::string &raw_url)
+{
+    std::string host = raw_url;
+    const auto scheme = host.find("://");
+    if (scheme != std::string::npos)
+        host = host.substr(scheme + 3);
+    const auto slash = host.find_first_of("/:?#");
+    if (slash != std::string::npos)
+        host = host.substr(0, slash);
+    const auto colon = host.find(':');
+    if (colon != std::string::npos)
+        host = host.substr(0, colon);
+    for (auto &ch : host)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (host.empty() || host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0")
+        return true;
+    if (host.rfind("192.168.", 0) == 0 || host.rfind("10.", 0) == 0 ||
+        host.rfind("169.254.", 0) == 0)
+        return true;
+    if (host.rfind("172.", 0) == 0)
+    {
+        const auto dot2 = host.find('.', 4);
+        if (dot2 != std::string::npos)
+        {
+            const int octet = std::atoi(host.substr(4, dot2 - 4).c_str());
+            if (octet >= 16 && octet <= 31)
+                return true;
+        }
+    }
+    return false;
+}
+
+std::string diag_http_get(const std::string &target_url, long *http_code, int *latency_ms,
+                          std::size_t max_bytes = 256u * 1024u)
+{
+    *http_code = 0;
+    *latency_ms = 0;
+    CURL *easy = curl_easy_init();
+    if (!easy)
+        return {};
+    console_curl_setup(easy);
+    std::string body;
+    auto write_limited = +[](char *ptr, std::size_t size, std::size_t nmemb, void *userdata) -> std::size_t {
+        auto *buf = static_cast<std::string *>(userdata);
+        const std::size_t n = size * nmemb;
+        if (buf->size() < 262144u)
+        {
+            const std::size_t room = 262144u - buf->size();
+            buf->append(ptr, n < room ? n : room);
+        }
+        return n;
+    };
+    (void)max_bytes;
+    const auto t0 = std::chrono::steady_clock::now();
+    curl_easy_setopt(easy, CURLOPT_URL, target_url.c_str());
+    curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(easy, CURLOPT_MAXREDIRS, 4L);
+    curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
+    curl_easy_setopt(easy, CURLOPT_TIMEOUT, 8L);
+    curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 6L);
+    curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, write_limited);
+    curl_easy_setopt(easy, CURLOPT_WRITEDATA, &body);
+    const CURLcode rc = curl_easy_perform(easy);
+    const auto t1 = std::chrono::steady_clock::now();
+    *latency_ms = static_cast<int>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count());
+    if (rc == CURLE_OK)
+        curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, http_code);
+    curl_easy_cleanup(easy);
+    return body;
+}
+
+int count_json_categories(const std::string &json)
+{
+    int count = 0;
+    std::size_t pos = 0;
+    while ((pos = json.find("\"category_id\"", pos)) != std::string::npos)
+    {
+        ++count;
+        pos += 13;
+    }
+    return count;
+}
+
+void report_diag_to_panel(const std::string &token, const PlaylistDiagResult &res)
+{
+    if (token.empty())
+        return;
+    CURL *easy = curl_easy_init();
+    if (!easy)
+        return;
+    console_curl_setup(easy);
+    std::string payload = std::string("{\"platform\":\"ps5\",\"app_version\":\"") + kAppVersion +
+                          "\",\"source_type\":\"" + (res.source_type == "xtream" ? "xtream" : "m3u") +
+                          "\",\"error_code\":\"" + json_escape_small(res.error_code, 32) +
+                          "\",\"http_status\":" + std::to_string(res.http_status) +
+                          ",\"latency_ms\":" + std::to_string(res.latency_ms);
+    if (res.live_count >= 0)
+        payload += ",\"live_count\":" + std::to_string(res.live_count);
+    if (res.vod_count >= 0)
+        payload += ",\"vod_count\":" + std::to_string(res.vod_count);
+    if (res.series_count >= 0)
+        payload += ",\"series_count\":" + std::to_string(res.series_count);
+    payload += "}";
+
+    struct curl_slist *headers = nullptr;
+    const std::string auth = std::string("Authorization: Bearer ") + token;
+    headers = curl_slist_append(headers, "Content-Type: application/json");
+    headers = curl_slist_append(headers, "Accept: application/json");
+    headers = curl_slist_append(headers, auth.c_str());
+    std::string discard;
+    curl_easy_setopt(easy, CURLOPT_URL, kPanelPlaylistDiagUrl);
+    curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(easy, CURLOPT_POST, 1L);
+    curl_easy_setopt(easy, CURLOPT_POSTFIELDS, payload.c_str());
+    curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, static_cast<long>(payload.size()));
+    curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(easy, CURLOPT_USERAGENT, kUserAgent);
+    curl_easy_setopt(easy, CURLOPT_TIMEOUT, 8L);
+    curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, 6L);
+    curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, curl_write_cb);
+    curl_easy_setopt(easy, CURLOPT_WRITEDATA, &discard);
+    (void)curl_easy_perform(easy);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(easy);
+}
+
+void *playlist_diag_thread(void *arg)
+{
+    std::unique_ptr<PlaylistDiagArgs> a(static_cast<PlaylistDiagArgs *>(arg));
+    PlaylistDiagResult res;
+    res.running = false;
+    res.ready = true;
+    res.source_id = a->source_id;
+    res.source_type = (a->kind == 2) ? "xtream" : "m3u";
+
+    if (is_local_or_private_host(a->url))
+    {
+        res.error_code = "local_ip";
+    }
+    else if (a->kind == 2)
+    {
+        std::string base = a->url;
+        while (!base.empty() && base.back() == '/')
+            base.pop_back();
+        const std::string auth_qs =
+            "?username=" + a->username + "&password=" + a->password;
+        long code = 0;
+        int ms = 0;
+        const std::string info = diag_http_get(base + "/player_api.php" + auth_qs, &code, &ms);
+        res.http_status = static_cast<int>(code);
+        res.latency_ms = ms;
+        if (code == 0)
+            res.error_code = "dns_or_timeout";
+        else if (code == 401 || code == 403)
+            res.error_code = "auth_failed";
+        else if (code >= 500)
+            res.error_code = "http_5xx";
+        else if (code >= 400)
+            res.error_code = "http_4xx";
+        else if (info.find("\"auth\":0") != std::string::npos ||
+                 info.find("\"auth\": 0") != std::string::npos)
+            res.error_code = "auth_failed";
+        else if (info.find("\"status\":\"Expired\"") != std::string::npos ||
+                 info.find("\"status\": \"Expired\"") != std::string::npos)
+            res.error_code = "expired";
+        else
+        {
+            long lc = 0, vc = 0, sc = 0;
+            int lm = 0, vm = 0, sm = 0;
+            const std::string live_j = diag_http_get(
+                base + "/player_api.php" + auth_qs + "&action=get_live_categories", &lc, &lm);
+            const std::string vod_j = diag_http_get(
+                base + "/player_api.php" + auth_qs + "&action=get_vod_categories", &vc, &vm);
+            const std::string ser_j = diag_http_get(
+                base + "/player_api.php" + auth_qs + "&action=get_series_categories", &sc, &sm);
+            res.live_count = (lc == 200) ? count_json_categories(live_j) : -1;
+            res.vod_count = (vc == 200) ? count_json_categories(vod_j) : -1;
+            res.series_count = (sc == 200) ? count_json_categories(ser_j) : -1;
+            res.error_code = (res.vod_count == 0 && res.live_count >= 0) ? "empty_vod" : "ok";
+        }
+    }
+    else
+    {
+        long code = 0;
+        int ms = 0;
+        const std::string body = diag_http_get(a->url, &code, &ms);
+        res.http_status = static_cast<int>(code);
+        res.latency_ms = ms;
+        if (code == 0)
+            res.error_code = "dns_or_timeout";
+        else if (code == 401 || code == 403)
+            res.error_code = "auth_failed";
+        else if (code >= 500)
+            res.error_code = "http_5xx";
+        else if (code >= 400)
+            res.error_code = "http_4xx";
+        else if (body.find("#EXTM3U") == std::string::npos)
+            res.error_code = "invalid_m3u";
+        else
+        {
+            int items = 0;
+            std::size_t pos = 0;
+            while ((pos = body.find("#EXTINF", pos)) != std::string::npos)
+            {
+                ++items;
+                pos += 7;
+            }
+            res.live_count = items;
+            res.error_code = "ok";
+        }
+    }
+
+    report_diag_to_panel(a->token, res);
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        g_diag_state = res;
+    }
+    return nullptr;
+}
+} // namespace
+
+void playlist_diag_start(std::int64_t source_id, int kind, const std::string &url,
+                         const std::string &username, const std::string &password)
+{
+    std::string token;
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        if (g_diag_state.running)
+            return;
+        g_diag_state = PlaylistDiagResult{};
+        g_diag_state.running = true;
+        g_diag_state.source_id = source_id;
+        token = g_device_token;
+    }
+    if (token.empty())
+    {
+        const std::string cached = read_small_file(tv_data_file("license_state.json"));
+        if (!cached.empty())
+            token = json_get_string(cached, "device_token");
+    }
+
+    auto *args = new PlaylistDiagArgs{source_id, kind, url, username, password, std::move(token)};
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0)
+    {
+        delete args;
+        const std::lock_guard<std::mutex> guard(g_lock);
+        g_diag_state.running = false;
+        return;
+    }
+    pthread_attr_setstacksize(&attr, kStackBytes);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_t thread;
+    if (pthread_create(&thread, &attr, playlist_diag_thread, args) != 0)
+    {
+        delete args;
+        const std::lock_guard<std::mutex> guard(g_lock);
+        g_diag_state.running = false;
+    }
+    pthread_attr_destroy(&attr);
+}
+
+PlaylistDiagResult playlist_diag_poll()
+{
+    const std::lock_guard<std::mutex> guard(g_lock);
+    return g_diag_state;
 }
 
 } // namespace ptv::platform

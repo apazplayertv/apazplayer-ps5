@@ -564,6 +564,16 @@ NetworkState network_quality_poll()
     return {};
 }
 
+void playlist_diag_start(std::int64_t, int, const std::string &, const std::string &,
+                         const std::string &)
+{
+}
+
+PlaylistDiagResult playlist_diag_poll()
+{
+    return {};
+}
+
 TraktState trakt_poll()
 {
     return {};

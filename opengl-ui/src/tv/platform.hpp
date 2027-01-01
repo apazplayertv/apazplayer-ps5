@@ -163,6 +163,24 @@ struct NetworkState
 };
 NetworkState network_quality_poll();
 
+// ---- Non-blocking playlist diagnostic (zero credentials sent to panel) ----
+struct PlaylistDiagResult
+{
+    bool running = false;
+    bool ready = false;
+    std::int64_t source_id = -1;
+    std::string error_code;  // ok | local_ip | auth_failed | expired | dns_or_timeout | http_4xx | http_5xx | empty_vod | invalid_m3u
+    std::string source_type; // xtream | m3u
+    int http_status = 0;
+    int latency_ms = 0;
+    int live_count = -1;
+    int vod_count = -1;
+    int series_count = -1;
+};
+void playlist_diag_start(std::int64_t source_id, int kind, const std::string &url,
+                         const std::string &username, const std::string &password);
+PlaylistDiagResult playlist_diag_poll();
+
 // ---- Trakt.tv Device Auth & Scrobbling ----
 enum class TraktStatus : std::uint8_t
 {

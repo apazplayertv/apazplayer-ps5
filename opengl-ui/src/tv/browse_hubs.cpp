@@ -1043,10 +1043,57 @@ void SourcesHub::handle(const InputFrame &input, ui::Feedback &feedback)
             }
         }
     }
+    // Poll non-blocking playlist diagnostic completion
+    const auto diag = platform::playlist_diag_poll();
+    static bool last_diag_ready_announced = false;
+    if (diag.running)
+        last_diag_ready_announced = false;
+    else if (diag.ready && !last_diag_ready_announced)
+    {
+        last_diag_ready_announced = true;
+        if (diag.error_code == "ok")
+        {
+            std::string msg = tr("Serveur accessible");
+            if (diag.latency_ms > 0)
+                msg += " (" + std::to_string(diag.latency_ms) + " ms)";
+            if (diag.live_count >= 0 && diag.vod_count >= 0)
+                msg += " · Live cat.: " + std::to_string(diag.live_count) +
+                       " · Films cat.: " + std::to_string(diag.vod_count) +
+                       " · Séries cat.: " + std::to_string(std::max(0, diag.series_count));
+            model.announce(Level::ready, tr("Diagnostic playlist OK"), msg, 6);
+        }
+        else if (diag.error_code == "local_ip")
+            model.announce(Level::error, tr("Adresse IP locale détectée"),
+                           tr("Utilisez l'URL publique de votre fournisseur (pas 192.168.x.x)."), 8);
+        else if (diag.error_code == "empty_vod")
+            model.announce(Level::ready, tr("Aucun film dans cette playlist"),
+                           tr("Le serveur est actif mais ne fournit aucune catégorie Films/VOD."), 7);
+        else if (diag.error_code == "auth_failed")
+            model.announce(Level::error, tr("Identifiants refusés"),
+                           tr("Vérifiez votre utilisateur/mot de passe côté fournisseur."), 7);
+        else if (diag.error_code == "expired")
+            model.announce(Level::error, tr("Compte fournisseur expiré"),
+                           tr("Cette playlist est marquée expirée par le serveur."), 7);
+        else if (diag.error_code == "invalid_m3u")
+            model.announce(Level::error, tr("Format M3U invalide"),
+                           tr("La réponse ne contient pas d'en-tête #EXTM3U valide."), 7);
+        else
+            model.announce(Level::error, tr("Serveur inaccessible"),
+                           tr("Timeout ou blocage FAI/DNS. Essayez le DNS 1.1.1.1."), 7);
+    }
+
     if (input.is_pressed(Action::west) && focus_ < int(sources.size()))
     {
         actions_ = true;
         action_ = 0;
+    }
+    if (input.is_pressed(Action::north) && focus_ < int(sources.size()))
+    {
+        const auto &src = sources[focus_];
+        platform::playlist_diag_start(src.id, src.kind, src.url, src.username, src.password);
+        model.announce(Level::ready, tr("Diagnostic en cours..."),
+                       tr("Test de la connexion et du catalogue (max 8 s)."), 3);
+        feedback.play(audio::Cue::select);
     }
 }
 
@@ -1176,8 +1223,8 @@ void SourcesHub::draw(ui::Canvas &canvas) const
         text(draw, fonts, title, box.x + 28, box.y + 84, 28, 780, theme.text, true);
         const std::string detail =
             existing
-                ? (is_active ? tr("✓  Source active · Carré pour gérer")
-                             : tr("Croix pour activer · Carré pour gérer"))
+                ? (is_active ? tr("✓  Active · Carré : gérer · Triangle : tester")
+                             : tr("Croix : activer · Carré : gérer · Triangle : tester"))
             : is_sync
                 ? tr("Appuyez sur Croix pour charger vos playlists ajoutées sur votre téléphone.")
             : is_m3u ? tr("Utilisez l’adresse de votre playlist personnelle.")
