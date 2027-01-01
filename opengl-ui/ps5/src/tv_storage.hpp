@@ -37,9 +37,12 @@ int status();
 const char *route();
 
 const std::string &app_dir();
+const std::string &shared_dir();
 const std::string &config_dir();
 const std::string &cache_dir();
 const std::string &logs_dir();
+// Look up an existing console identity seed across shared/legacy/sandbox paths.
+std::string find_legacy_identity_seed();
 // A file of the app's own folder.
 std::string app_file(const std::string &relative);
 

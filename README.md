@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.79`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.80`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.79` (`contentVersion: 01.000.079`) |
+| Version actuelle | `1.0.80` (`contentVersion: 01.000.080`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.80`** | **Identité console unifiée** : l'identité de l'appareil est désormais partagée au niveau de la console (`/data/apazplayer/`) afin d'éviter la création d'un nouveau profil lors d'un changement d'utilisateur PSN local ou d'un repli temporaire de stockage. Migration automatique transparente des profils existants. |
 | **`1.0.79`** | **Diagnostic auto de playlist & traductions** : nouveau raccourci **Triangle (`△`)** dans **Sources** pour tester une playlist en arrière-plan (8 s max, détection IP locale, auth/expiration Xtream, compteurs `Live / Films / Séries`, vérification `#EXTM3U`, remontée anonymisée vers le panel admin sans URL ni identifiants). Traduit dans les **12 langues** + correction des retours à la ligne `\n` dans l'encadré QR. |
 | **`1.0.78`** | **Maintenance & stabilité** : version incrémentée pour l'auto-update OTA (intégration recommandations d'amis sur l'Accueil, compatibilité panel & licences à jour). |
 | **`1.0.77`** | **Signalement de flux en 1 clic** : nouvelle option **Support → Signaler ce flux** dans le menu de lecture pour envoyer un diagnostic technique instantané en arrière-plan (sans ralentir la vidéo et sans jamais transmettre d'URL ni d'identifiant fournisseur). Traduit dans les **14 langues**. |

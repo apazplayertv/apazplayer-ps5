@@ -52,6 +52,7 @@ constexpr std::size_t kCarriedLimit = 32u * 1024u * 1024u;
 enum class Place
 {
     config,
+    shared,
     cache,
     logs,
     app,
@@ -76,6 +77,11 @@ std::string &app()
     static std::string value = kSandboxApp;
     return value;
 }
+std::string &shared()
+{
+    static std::string value = kSandboxData;
+    return value;
+}
 std::string &config()
 {
     static std::string value = kSandboxData;
@@ -92,8 +98,18 @@ std::string &logs()
     return value;
 }
 
+bool is_console_identity_file(const char *name)
+{
+    return std::strcmp(name, "license_seed.txt") == 0 ||
+           std::strcmp(name, "license_cache.json") == 0 ||
+           std::strcmp(name, "license_welcomed.txt") == 0 ||
+           std::strcmp(name, "license_state.json") == 0;
+}
+
 Place place_of(const char *name)
 {
+    if (is_console_identity_file(name))
+        return Place::shared;
     if (std::strstr(name, "catalog") != nullptr)
         return Place::cache;
     if (std::strstr(name, "receipt") != nullptr || std::strstr(name, "probe") != nullptr)
@@ -105,6 +121,8 @@ const char *folder_of(Place place)
 {
     switch (place)
     {
+    case Place::shared:
+        return shared().c_str();
     case Place::cache:
         return cache().c_str();
     case Place::logs:
@@ -230,6 +248,7 @@ void initialize()
     if (g_elevated)
     {
         app() = find_app();
+        shared() = kDataRoot;
         config() = std::string(kDataRoot) + "/config";
         cache() = std::string(kDataRoot) + "/cache";
         logs() = std::string(kDataRoot) + "/logs";
@@ -249,21 +268,73 @@ void initialize()
         return;
     for (std::size_t i = 0; i < sizeof(kCarried) / sizeof(kCarried[0]); ++i)
     {
-        const std::string target = config() + "/" + kCarried[i];
+        const bool is_identity = is_console_identity_file(kCarried[i]);
+        const std::string target = (is_identity ? shared() : config()) + "/" + kCarried[i];
         if (!carried[i].present || is_file(target))
             continue;
         log("[TV] carried over %s (%zu bytes): %s", kCarried[i], carried[i].bytes.size(),
             write_whole(target, carried[i].bytes) ? "ok" : "FAILED");
     }
+    // Also promote any legacy root config identity files into the shared console folder.
+    for (const char *name : {"license_seed.txt", "license_cache.json", "license_welcomed.txt",
+                             "license_state.json"})
+    {
+        const std::string dst = shared() + "/" + name;
+        const std::string src = config() + "/" + name;
+        if (is_file(dst) || !is_file(src))
+            continue;
+        std::string bytes;
+        if (read_small(src, &bytes) && !bytes.empty())
+            log("[TV] promoted %s to shared root (%zu bytes): %s", name, bytes.size(),
+                write_whole(dst, bytes) ? "ok" : "FAILED");
+    }
 }
 
 bool select_profile(int user_id, std::string &error)
 {
+    const std::string legacy_config = config();
     ptv::ProfilePaths paths;
-    if (!ptv::prepare_profile(g_elevated ? kDataRoot : kSandboxData, config(), user_id, paths,
+    if (!ptv::prepare_profile(g_elevated ? kDataRoot : kSandboxData, legacy_config, user_id, paths,
                               error))
         return false;
+    // Ensure existing per-user license identity is promoted once to the shared console root
+    // so switching local PS5 users never generates a new device ID / trial.
+    const std::string shared_root = g_elevated ? kDataRoot : kSandboxData;
+    const std::string shared_seed = shared_root + "/license_seed.txt";
+    if (!is_file(shared_seed))
+    {
+        const std::string candidates[] = {
+            paths.config + "/license_seed.txt",
+            legacy_config + "/license_seed.txt",
+            std::string(kSandboxData) + "/license_seed.txt",
+        };
+        for (const std::string &src_seed : candidates)
+        {
+            if (src_seed == shared_seed || !is_file(src_seed))
+                continue;
+            std::string bytes;
+            if (read_small(src_seed, &bytes) && bytes.size() >= 16)
+            {
+                const std::string src_dir = src_seed.substr(0, src_seed.find_last_of('/'));
+                const bool ok = write_whole(shared_seed, bytes);
+                log("[TV] migrated license_seed.txt from %s to %s: %s", src_dir.c_str(),
+                    shared_root.c_str(), ok ? "ok" : "FAILED");
+                for (const char *extra : {"license_cache.json", "license_welcomed.txt",
+                                          "license_state.json"})
+                {
+                    const std::string dst_extra = shared_root + "/" + extra;
+                    const std::string src_extra = src_dir + "/" + extra;
+                    std::string extra_bytes;
+                    if (!is_file(dst_extra) && is_file(src_extra) &&
+                        read_small(src_extra, &extra_bytes) && !extra_bytes.empty())
+                        (void)write_whole(dst_extra, extra_bytes);
+                }
+                break;
+            }
+        }
+    }
     pthread_mutex_lock(&g_lock);
+    shared() = shared_root;
     config() = std::move(paths.config);
     cache() = std::move(paths.cache);
     // The disposable sandbox test title exposes its diagnostics to the test
@@ -294,9 +365,36 @@ const std::string &app_dir()
     return app();
 }
 
+const std::string &shared_dir()
+{
+    return shared();
+}
+
 const std::string &config_dir()
 {
     return config();
+}
+
+std::string find_legacy_identity_seed()
+{
+    const std::string candidates[] = {
+        std::string(kDataRoot) + "/license_seed.txt",
+        std::string(kDataRoot) + "/config/license_seed.txt",
+        std::string(kSandboxData) + "/license_seed.txt",
+    };
+    for (const std::string &candidate : candidates)
+    {
+        if (!is_file(candidate))
+            continue;
+        std::string bytes;
+        if (!read_small(candidate, &bytes))
+            continue;
+        while (!bytes.empty() && (bytes.back() == '\n' || bytes.back() == '\r' || bytes.back() == ' '))
+            bytes.pop_back();
+        if (bytes.size() >= 16)
+            return bytes;
+    }
+    return {};
 }
 
 const std::string &cache_dir()

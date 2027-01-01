@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "tv_license.hpp"
+#include "tv_storage.hpp"
 
 #include "tv/i18n.hpp"
 #include "tv/library.hpp"
@@ -42,8 +43,8 @@ constexpr const char *kPanelReportStreamUrl =
 constexpr const char *kPanelPlaylistDiagUrl =
     "https://panel.apazplayer.com/api/v1/device/playlist-diag";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.79";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.79 PS5";
+constexpr const char *kAppVersion = "1.0.80";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.80 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -205,11 +206,23 @@ bool write_small_file(const std::string &path, const std::string &content)
 std::string ensure_fingerprint()
 {
     const std::string path = tv_data_file("license_seed.txt");
-    std::string seed = read_small_file(path);
-    while (!seed.empty() && (seed.back() == '\n' || seed.back() == '\r' || seed.back() == ' '))
-        seed.pop_back();
+    auto trim_seed = [](std::string s) {
+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' '))
+            s.pop_back();
+        return s;
+    };
+    std::string seed = trim_seed(read_small_file(path));
     if (seed.size() >= 16)
         return seed;
+
+    // Fallback: reuse an existing console identity before ever generating a new one
+    // (protects against transient sandbox fallback / profile switches).
+    const std::string alt = tv::storage::find_legacy_identity_seed();
+    if (alt.size() >= 16)
+    {
+        (void)write_small_file(path, alt);
+        return alt;
+    }
 
     // Generate a high-entropy console-local hex fingerprint (persisted in app data).
     unsigned char rnd[16] = {};
