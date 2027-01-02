@@ -43,8 +43,8 @@ constexpr const char *kPanelReportStreamUrl =
 constexpr const char *kPanelPlaylistDiagUrl =
     "https://panel.apazplayer.com/api/v1/device/playlist-diag";
 constexpr const char *kDefaultPortalUrl = "https://panel.apazplayer.com/portal";
-constexpr const char *kAppVersion = "1.0.80";
-constexpr const char *kUserAgent = "ApazPlayer/1.0.80 PS5";
+constexpr const char *kAppVersion = "1.0.81";
+constexpr const char *kUserAgent = "ApazPlayer/1.0.81 PS5";
 constexpr std::size_t kStackBytes = 1024u * 1024u;
 constexpr std::size_t kMaxResponseBytes = 512u * 1024u;
 // Minimum plausible Unix timestamp (2023-11-14) to detect an unset PS5 RTC clock.
@@ -203,7 +203,7 @@ bool write_small_file(const std::string &path, const std::string &content)
     return true;
 }
 
-std::string ensure_fingerprint()
+std::string read_existing_fingerprint()
 {
     const std::string path = tv_data_file("license_seed.txt");
     auto trim_seed = [](std::string s) {
@@ -211,7 +211,7 @@ std::string ensure_fingerprint()
             s.pop_back();
         return s;
     };
-    std::string seed = trim_seed(read_small_file(path));
+    const std::string seed = trim_seed(read_small_file(path));
     if (seed.size() >= 16)
         return seed;
 
@@ -223,6 +223,17 @@ std::string ensure_fingerprint()
         (void)write_small_file(path, alt);
         return alt;
     }
+
+    return {};
+}
+
+std::string ensure_fingerprint()
+{
+    std::string seed = read_existing_fingerprint();
+    if (seed.size() >= 16)
+        return seed;
+
+    const std::string path = tv_data_file("license_seed.txt");
 
     // Generate a high-entropy console-local hex fingerprint (persisted in app data).
     unsigned char rnd[16] = {};
@@ -905,7 +916,26 @@ std::vector<ptv::platform::RemotePlaylist> fetch_remote_playlists(const std::str
 
 void *handshake_worker(void *)
 {
-    const std::string fp = ensure_fingerprint();
+    std::string fp = read_existing_fingerprint();
+    if (fp.empty() && !tv::storage::elevated())
+    {
+        // Never mint a new random device identity inside the volatile /download0 sandbox
+        // when filesystem elevation failed (e.g. jailbreak not loaded yet).
+        ptv::platform::LicenseState next;
+        next.active = true;
+        next.ready = true;
+        next.refreshing = false;
+        next.usable = false;
+        next.status = "storage_unavailable";
+        next.portal_url = kDefaultPortalUrl;
+        next.error = "Acces systeme indisponible. Verifiez votre jailbreak et relancez ApazPlayer.";
+        const std::lock_guard<std::mutex> guard(g_lock);
+        g_state = next;
+        g_worker_busy = false;
+        return nullptr;
+    }
+    if (fp.empty())
+        fp = ensure_fingerprint();
     const std::string cache_path = tv_data_file("license_cache.json");
     const std::string cached = read_small_file(cache_path);
     const int legacy_xtream = has_non_empty_file(tv_data_file("prosperotv-xtream-v1.txt")) ? 1 : 0;

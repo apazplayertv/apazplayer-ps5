@@ -641,26 +641,76 @@ void App::draw_license(ui::Canvas &canvas) const
     draw_glass(canvas, theme, {160, 120, 1600, 840}, 28);
 
     const bool blocking = license_.ready && !license_.usable;
+    const bool storage_blocked = license_.status == "storage_unavailable";
     const bool long_offer =
         license_.status == "trial" && (license_.offer_claimed || license_.days_remaining > 30);
     const std::string heading =
-        blocking
-            ? tr("Prolongez votre essai depuis votre téléphone")
-            : (license_.status == "active_lifetime"
-                   ? tr("ApazPlayer - Licence A vie active")
-                   : (license_.status == "active_1y"
-                          ? tr("ApazPlayer - Licence 1 An active")
-                          : tr("Ajoutez votre playlist en 30 secondes")));
+        storage_blocked
+            ? tr("Acces systeme indisponible")
+            : (blocking
+                   ? tr("Prolongez votre essai depuis votre téléphone")
+                   : (license_.status == "active_lifetime"
+                          ? tr("ApazPlayer - Licence A vie active")
+                          : (license_.status == "active_1y"
+                                 ? tr("ApazPlayer - Licence 1 An active")
+                                 : tr("Ajoutez votre playlist en 30 secondes"))));
     ui::text(list, fonts.display, heading, 220, 200, 44, theme.text);
 
     std::string sub;
-    if (blocking)
+    if (storage_blocked)
+        sub = tr("Impossible d'acceder au stockage persistant (/data/apazplayer). Aucun nouvel identifiant n'a ete cree.");
+    else if (blocking)
         sub = tr("Votre periode d'essai est terminee. Scannez ce QR code pour continuer sur votre PS5.");
     else if (license_.status == "trial")
         sub = tr("Scannez ce QR code avec votre téléphone pour coller votre lien M3U ou Xtream.");
     else
         sub = tr("Gérez vos playlists M3U et Xtream depuis votre téléphone.");
     ui::text(list, fonts.regular, sub, 220, 248, 22, theme.text_muted);
+
+    if (storage_blocked)
+    {
+        const Rect info_card{220, 310, 1480, 380};
+        list.bordered_rect(info_card, 24, tone::night.with_alpha(0.60f), 1.5f,
+                           Color::rgb(0xfb7185).with_alpha(0.65f));
+        const struct StorageStep
+        {
+            const char *num;
+            const char *title;
+            const char *desc;
+        } steps[3] = {
+            {"1", "Verifiez votre jailbreak / acces systeme",
+             "Assurez-vous que votre environnement est bien charge apres le demarrage de la PS5."},
+            {"2", "Fermez completement ApazPlayer et relancez-la",
+             "Votre licence et vos playlists restent conservees dans /data/apazplayer."},
+            {"3", "Evitez de desinstaller l'application",
+             "Un lancement en mode sandbox ne permet pas de relire votre identifiant existant."},
+        };
+        float sy = 362.0f;
+        for (int i = 0; i < 3; ++i)
+        {
+            list.bordered_rect({276.0f, sy, 46.0f, 46.0f}, 23.0f,
+                               Color::rgb(0x4c1d2c).with_alpha(0.9f), 1.5f,
+                               Color::rgb(0xfb7185).with_alpha(0.8f));
+            ui::text(list, fonts.semibold, steps[i].num, 292.0f, sy + 31.0f, 22.0f,
+                     Color::rgb(0xfb7185));
+            ui::text(list, fonts.semibold, tr(steps[i].title), 344.0f, sy + 20.0f, 23.0f,
+                     theme.text);
+            ui::text(list, fonts.regular, tr(steps[i].desc), 344.0f, sy + 50.0f, 19.0f,
+                     theme.text_muted);
+            sy += 102.0f;
+        }
+        if (!license_.error.empty())
+            ui::text(list, fonts.regular, tr(license_.error.c_str()), 220, 816, 21,
+                     Color::rgb(0xfb7185));
+        const ui::Hint hints_storage[] = {{ui::Button::cross, tr("Fermez et relancez l'application")}};
+        ui::HintLayout layout;
+        layout.size = 34.0f;
+        layout.text_size = 24.0f;
+        layout.font = &fonts.semibold;
+        layout.cy = 894.0f;
+        draw_hint_row(list, fonts, hints_storage, 1, 220, 1400, layout);
+        return;
+    }
 
     // Top-right pill badge: discreet playlist-first pill
     const std::string top_pill =

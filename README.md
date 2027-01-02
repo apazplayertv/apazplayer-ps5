@@ -3,7 +3,7 @@
 **Lecteur multimédia natif 4K pour PlayStation 5 (OpenGL / DualSense).**
 
 - **Site officiel** : [apazplayer.com](https://apazplayer.com)
-- **Téléchargement de la dernière version (`v1.0.80`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
+- **Téléchargement de la dernière version (`v1.0.81`)** : [GitHub Releases](https://github.com/apazplayertv/apazplayer-ps5/releases/latest)
 - **Portail d'activation & Playlists (MAC + Key / QR Code)** : [panel.apazplayer.com](https://panel.apazplayer.com)
 - **Support** : [support@apazplayer.com](mailto:support@apazplayer.com)
 
@@ -17,7 +17,7 @@
 | --- | --- |
 | Titre | `ApazPlayer` |
 | Title ID | `PPSA88127` |
-| Version actuelle | `1.0.80` (`contentVersion: 01.000.080`) |
+| Version actuelle | `1.0.81` (`contentVersion: 01.000.081`) |
 | Plateforme | PlayStation 5 (application native C++20 / OpenGL) |
 | Stockage local | `/data/apazplayer` |
 
@@ -40,6 +40,7 @@
 
 | Version | Nouveautés principales |
 | --- | --- |
+| **`1.0.81`** | **Protection d'identité console** : refuse de générer une nouvelle identité aléatoire dans le sandbox `/download0` lorsque l'accès système (`/data/apazplayer`) est indisponible au lancement, évitant les doublons d'appareils après un échec d'élévation. Affiche un écran dédié traduit dans les 13 langues invitant à vérifier le jailbreak puis fermer et relancer l'application. |
 | **`1.0.80`** | **Identité console unifiée** : l'identité de l'appareil est désormais partagée au niveau de la console (`/data/apazplayer/`) afin d'éviter la création d'un nouveau profil lors d'un changement d'utilisateur PSN local ou d'un repli temporaire de stockage. Migration automatique transparente des profils existants. |
 | **`1.0.79`** | **Diagnostic auto de playlist & traductions** : nouveau raccourci **Triangle (`△`)** dans **Sources** pour tester une playlist en arrière-plan (8 s max, détection IP locale, auth/expiration Xtream, compteurs `Live / Films / Séries`, vérification `#EXTM3U`, remontée anonymisée vers le panel admin sans URL ni identifiants). Traduit dans les **12 langues** + correction des retours à la ligne `\n` dans l'encadré QR. |
 | **`1.0.78`** | **Maintenance & stabilité** : version incrémentée pour l'auto-update OTA (intégration recommandations d'amis sur l'Accueil, compatibilité panel & licences à jour). |
